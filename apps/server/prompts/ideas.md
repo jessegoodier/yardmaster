@@ -36,26 +36,5 @@ coding agent implements each one as a task.
 {{existingIdeas}}
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "1-2 sentences: what you looked at and what stands out",
-  "ideas": [
-    {
-      "title": "Imperative, < 70 chars",
-      "description": "1-2 plain sentences for the card: what to change and why it helps",
-      "details": "Markdown for the coding agent: where (files), how, and what to watch out for",
-      "acceptanceCriteria": ["Observable, testable statements"],
-      "touches": ["src/api/", "src/routes/login.tsx"],
-      "impact": "high | medium | low",
-      "difficulty": "easy | medium | hard"
-    }
-  ]
-}
-```
-
-- `impact`: how much the project or its users gain. high = clearly worth doing soon, low = nice to have.
-- `difficulty`: easy = a few files and no open design questions; medium = several files or one
-  decision to make; hard = many files, design work, or risk of breaking things.
+When you are done, submit your result with `t3_submit_output`.
 - Order the ideas from best to worst value for the effort.

@@ -171,7 +171,8 @@ describe('prompt rendering', () => {
     expect(out).toContain('## Task: Add <thing>');
     expect(out).toContain('- one\n- two');
     expect(out).toContain('- #3 Dep: did stuff');
-    expect(out).toContain('```yardmaster-result');
+    expect(out).toContain('t3_submit_output');
+    expect(out).not.toContain('yardmaster-result');
     expect(out).not.toMatch(/\n{3,}/);
   });
 

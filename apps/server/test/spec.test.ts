@@ -96,7 +96,8 @@ describe('spec-first plans', () => {
     expect(toTasks).toContain('## The agreed spec\n## Goal\nNotes with tags, for everyone.');
     expect(toTasks).toContain('Q: Offline?\nA: No');
     expect(toTasks).toContain('Max 20 tasks.');
-    expect(toTasks).toContain('```yardmaster-result');
+    expect(toTasks).toContain('t3_submit_output');
+    expect(toTasks).not.toContain('yardmaster-result');
 
     await reply(plan.id, planJson());
     expect(planRow(plan.id).status).toBe('ready');

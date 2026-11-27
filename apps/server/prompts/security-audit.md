@@ -86,35 +86,9 @@ Dismissed by the user. Don't report them again unless you found something that m
 {{/instructions}}
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "A short paragraph (Markdown): the overall state and what matters most",
-  "attackSurface": "Markdown: entry points, trust boundaries, sensitive data, how auth works",
-  "coverage": [
-    { "area": "Authentication", "status": "ok | issues | not_applicable | not_checked", "note": "what you checked, in one line" }
-  ],
-  "findings": [
-    {
-      "title": "The problem, < 90 chars (e.g. 'SQL injection in the search endpoint')",
-      "severity": "critical | high | medium | low | info",
-      "category": "access_control | injection | web | secrets | data | crypto | dependencies | infrastructure | ai | abuse | other",
-      "file": "src/api/search.ts",
-      "line": 42,
-      "description": "1-2 plain sentences for the card: what is wrong and what an attacker gains",
-      "details": "Markdown: the code (a short quote), how it is reached, the impact",
-      "recommendation": "Markdown: how to fix it here, concretely",
-      "cwe": "CWE-89",
-      "confidence": "high | medium | low",
-      "acceptanceCriteria": ["Observable statements that show it is fixed"],
-      "touches": ["src/api/search.ts"]
-    }
-  ],
-  "resolved": ["S-3"]
-}
-```
+When you are done, submit your result with `t3_submit_output`.
 
 - `coverage`: one entry per focus area (and any other area you looked at), so the user can see what
   was checked and found fine, not only what was found wrong.
+- `findings`: the most severe first, up to 30.
 - No problems is a valid result: return no findings and say what you checked in `summary`.
