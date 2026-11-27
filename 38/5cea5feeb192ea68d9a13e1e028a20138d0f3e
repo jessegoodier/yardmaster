@@ -1,0 +1,46 @@
+apps/server/src/db/views.ts
+  h_cca6aa2712613d 29,78-79,144-160,196,244-245,295
+apps/server/src/engine/background.ts
+  h_cca6aa2712613d 30-32,44-52,63-64,82-92,94
+apps/server/src/engine/context.ts
+  h_cca6aa2712613d 35-36,74
+apps/server/src/engine/engine.ts
+  h_cca6aa2712613d 72
+apps/server/src/engine/failures.ts
+  h_cca6aa2712613d 1-42
+apps/server/src/engine/reconciler.ts
+  h_cca6aa2712613d 10,13,17,21,23,55-60,205,211,215,217,229,242,246,254-255,272,286,324-328,365-391,458,495,504-506,510-511,580-616,937-945,947
+apps/server/src/t3/FakeT3Client.ts
+  h_cca6aa2712613d 92-93,180-186,213,409,411,417-429
+apps/server/test/background.test.ts
+  h_cca6aa2712613d 42-43,48,90-106,109,119
+apps/server/test/failures.test.ts
+  h_cca6aa2712613d 1-251
+apps/web/src/components/drawer/ActivityTab.tsx
+  h_cca6aa2712613d 8,107-109
+apps/web/src/components/tasks/StatusLine.tsx
+  h_cca6aa2712613d 4,80,294-299
+apps/web/src/components/tasks/TaskChips.tsx
+  h_cca6aa2712613d 33-37
+apps/web/src/lib/events.ts
+  h_cca6aa2712613d 66-67
+apps/web/src/lib/stage.ts
+  h_cca6aa2712613d 7,89-97
+docs/plans/t3-0.1.13-features.md
+  h_cca6aa2712613d 130-133
+packages/shared/src/shared.test.ts
+  h_cca6aa2712613d 237
+packages/shared/src/views.ts
+  h_cca6aa2712613d 25,263-266,411-412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "385cea5feeb192ea68d9a13e1e028a20138d0f3e",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
