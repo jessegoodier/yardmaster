@@ -1,4 +1,4 @@
-// Result block extraction + validation (spec §9.1).
+// Result validation (spec §9.1): what a run submitted through T3's `t3_submit_output`, checked with Zod.
 import {
   AuditResult,
   formatZodIssues,
@@ -22,47 +22,31 @@ import {
 } from '@yardmaster/shared';
 import type { z } from 'zod';
 
-// t3board-result: the name before the rename, still written by older threads and overridden prompts.
-const FENCE_RE = /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:yardmaster|t3board)-result[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g;
-
 /**
- * Returns the body of the LAST ```yardmaster-result block across the given assistant messages
- * (in chronological order), or null when there is none.
+ * What a run submitted through T3's `t3_submit_output` (`{ value }`), or null when it submitted nothing.
+ * T3 already checked the value against the JSON Schema; Zod checks it again, applies defaults and
+ * transforms, and catches the refinements JSON Schema can't express.
  */
-export function extractResultBlock(messages: readonly string[]): string | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const text = messages[i] ?? '';
-    let last: string | null = null;
-    for (const m of text.matchAll(FENCE_RE)) last = m[3] ?? '';
-    if (last !== null) return last.trim();
-  }
-  return null;
-}
+export type SubmittedResult = { value: unknown } | null;
 
 export type ParseOutcome<T> =
   | { ok: true; value: T; raw: string }
   | { ok: false; raw: string | null; errors: string[]; missing: boolean };
 
-function parseWith<S extends z.ZodType>(schema: S, messages: readonly string[]): ParseOutcome<z.infer<S>> {
-  const raw = extractResultBlock(messages);
-  if (raw === null) return { ok: false, raw: null, errors: ['no ```yardmaster-result``` block found'], missing: true };
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch (err) {
-    return { ok: false, raw, errors: [`result block is not valid JSON: ${(err as Error).message}`], missing: false };
-  }
-  const parsed = schema.safeParse(json);
+function parseWith<S extends z.ZodType>(schema: S, submitted: SubmittedResult): ParseOutcome<z.infer<S>> {
+  if (submitted === null) return { ok: false, raw: null, errors: ['the agent ended without submitting its result'], missing: true };
+  const raw = JSON.stringify(submitted.value ?? null);
+  const parsed = schema.safeParse(submitted.value);
   if (!parsed.success) return { ok: false, raw, errors: formatZodIssues(parsed.error), missing: false };
   return { ok: true, value: parsed.data, raw };
 }
 
-export const parsePlanResult = (m: readonly string[]): ParseOutcome<PlanResultT> => parseWith(PlanResult, m);
-export const parseSpecResult = (m: readonly string[]): ParseOutcome<SpecResultT> => parseWith(SpecResult, m);
-export const parseImplementResult = (m: readonly string[]): ParseOutcome<ImplementResultT> => parseWith(ImplementResult, m);
-export const parseReviewResult = (m: readonly string[]): ParseOutcome<ReviewResultT> => parseWith(ReviewResult, m);
-export const parseIdeasResult = (m: readonly string[]): ParseOutcome<IdeasResultT> => parseWith(IdeasResult, m);
-export const parseMarketingResult = (m: readonly string[]): ParseOutcome<MarketingResultT> => parseWith(MarketingResult, m);
-export const parseImportResult = (m: readonly string[]): ParseOutcome<ImportResultT> => parseWith(ImportResult, m);
-export const parseAuditResult = (m: readonly string[]): ParseOutcome<AuditResultT> => parseWith(AuditResult, m);
-export const parseKnowledgeResult = (m: readonly string[]): ParseOutcome<KnowledgeResultT> => parseWith(KnowledgeResult, m);
+export const parsePlanResult = (m: SubmittedResult): ParseOutcome<PlanResultT> => parseWith(PlanResult, m);
+export const parseSpecResult = (m: SubmittedResult): ParseOutcome<SpecResultT> => parseWith(SpecResult, m);
+export const parseImplementResult = (m: SubmittedResult): ParseOutcome<ImplementResultT> => parseWith(ImplementResult, m);
+export const parseReviewResult = (m: SubmittedResult): ParseOutcome<ReviewResultT> => parseWith(ReviewResult, m);
+export const parseIdeasResult = (m: SubmittedResult): ParseOutcome<IdeasResultT> => parseWith(IdeasResult, m);
+export const parseMarketingResult = (m: SubmittedResult): ParseOutcome<MarketingResultT> => parseWith(MarketingResult, m);
+export const parseImportResult = (m: SubmittedResult): ParseOutcome<ImportResultT> => parseWith(ImportResult, m);
+export const parseAuditResult = (m: SubmittedResult): ParseOutcome<AuditResultT> => parseWith(AuditResult, m);
+export const parseKnowledgeResult = (m: SubmittedResult): ParseOutcome<KnowledgeResultT> => parseWith(KnowledgeResult, m);

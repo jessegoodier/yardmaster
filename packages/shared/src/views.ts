@@ -600,6 +600,8 @@ export interface SettingsInfo {
   launcher: { kind: string; command: string; cliPath: string } | null;
   promptsDir: string;
   overriddenPrompts: string[];
+  /** Overrides still written for the old fenced result block; Yardmaster strips it when rendering them. */
+  outdatedPrompts: string[];
   templates: string[];
 }
 

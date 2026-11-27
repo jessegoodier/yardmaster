@@ -12,7 +12,7 @@ import { prStateOf, prUrlOf, type ThreadDetail, type ThreadMessage, type ThreadS
 import { errorMessage, importMarker, newId, nowIso } from '../util.ts';
 import { addEvent, AppError, emitBoard, getBoardOrThrow, type EngineContext } from './context.ts';
 import { openTasksText } from './insights.ts';
-import { parseImportResult } from './results.ts';
+import { parseImportResult, type SubmittedResult } from './results.ts';
 import { failImportRun, finishRun, importOfRun, insertRun, launchRun, modelFor, requireHealthy } from './runs.ts';
 import { knowledgeFor } from '../knowledge/service.ts';
 
@@ -333,7 +333,7 @@ export function importAttention(ctx: EngineContext, run: RunRow, waiting: boolea
 export async function finalizeImport(
   ctx: EngineContext,
   run: RunRow,
-  o: { texts: string[]; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
+  o: { texts: string[]; submitted: SubmittedResult; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
 ): Promise<void> {
   const imp = importOfRun(ctx, run.id);
   if (!imp || !OPEN.includes(imp.status)) return finishRun(ctx.db, run.id, { status: o.runStatus });
@@ -342,7 +342,7 @@ export async function finalizeImport(
 
   if (o.runStatus !== 'completed') return fail(`The agent's run ended ${o.threadStatus.replace('_', ' ')}.`);
 
-  const parsed = parseImportResult(o.texts);
+  const parsed = parseImportResult(o.submitted);
   if (parsed.ok) {
     const board = getBoardOrThrow(ctx, imp.boardId);
     const now = nowIso();

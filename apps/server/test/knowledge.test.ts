@@ -378,7 +378,7 @@ describe('context files and builds', () => {
     await h.tick();
     expect(buildRow(b.id)).toMatchObject({ status: 'running', correctionSent: true });
     const sent = h.fake.calls.filter((c) => c.op === 'send').at(-1)!.args as { message: string };
-    expect(sent.message).toMatch(/^Your knowledge graph result could not be used: no ```yardmaster-result``` block found/);
+    expect(sent.message).toMatch(/^Your knowledge graph result could not be used: the agent ended without submitting its result/);
     h.fake.finishRun(thread, fence({ summary: 's' }));
     await h.tick();
     expect(buildRow(b.id)).toMatchObject({ status: 'failed', error: expect.stringMatching(/still unusable after one correction: digest/) });

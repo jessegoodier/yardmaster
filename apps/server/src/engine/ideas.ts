@@ -26,7 +26,7 @@ import { AppError, emitIdea, emitIdeaBatch, getBoardOrThrow, type EngineContext 
 import { openTasksText } from './insights.ts';
 import { milestonesText } from './plans.ts';
 import { marketingPrompt } from '../marketing/prompt.ts';
-import { parseIdeasResult, parseMarketingResult } from './results.ts';
+import { parseIdeasResult, parseMarketingResult, type SubmittedResult } from './results.ts';
 import { failIdeaBatch, finishRun, ideaBatchOfRun, insertRun, launchRun, modelFor, requireHealthy } from './runs.ts';
 import { knowledgeFor } from '../knowledge/service.ts';
 import { createTask } from './tasks.ts';
@@ -155,6 +155,7 @@ export async function generateIdeas(ctx: EngineContext, boardId: string, categor
       boardId,
       kind: 'ideas',
       threadRole: 'ideas',
+      outputSchemaKind: marketing ? 'marketing' : 'ideas',
       promptText,
       marker,
       launch: { project: board.projectPath, title: `${marketing ? 'Marketing' : 'Ideas'} #${number}: ${label} ${marker}`, provider, model },
@@ -272,7 +273,7 @@ export function ideasAttention(ctx: EngineContext, run: RunRow, waiting: boolean
 export async function finalizeIdeas(
   ctx: EngineContext,
   run: RunRow,
-  o: { texts: string[]; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
+  o: { texts: string[]; submitted: SubmittedResult; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
 ): Promise<void> {
   const batch = ideaBatchOfRun(ctx, run.id);
   if (!batch || !OPEN.includes(batch.status)) return finishRun(ctx.db, run.id, { status: o.runStatus });
@@ -282,7 +283,7 @@ export async function finalizeIdeas(
   if (o.runStatus !== 'completed') return fail(`The agent's run ended ${o.threadStatus.replace('_', ' ')}.`);
 
   const marketing = isMarketingCategory(batch.category);
-  const parsed = marketing ? parseMarketingResult(o.texts) : parseIdeasResult(o.texts);
+  const parsed = marketing ? parseMarketingResult(o.submitted) : parseIdeasResult(o.submitted);
   if (parsed.ok) {
     const { summary } = parsed.value;
     const suggestedBrief = 'suggestedBrief' in parsed.value ? (parsed.value as MarketingResult).suggestedBrief.trim() || null : null;
@@ -357,6 +358,7 @@ export async function finalizeIdeas(
       boardId: batch.boardId,
       kind: 'ideas',
       threadRole: 'ideas',
+      outputSchemaKind: marketing ? 'marketing' : 'ideas',
       promptText: ctx.prompts.render('ideas-correction', { errors }),
       threadId: o.threadId,
       threadLink: batch.threadLink,

@@ -363,10 +363,17 @@ export class FakeT3Client implements T3Client {
     Object.assign(t.detail, { status, ...extra, updatedAt: this.tick(), itemCount: t.detail.itemCount + 1 });
   }
 
-  /** Ends the current run with an assistant message (and starts the next queued message, if any). */
+  /**
+   * Ends the current run with an assistant message (and starts the next queued message, if any). A
+   * fenced ```yardmaster-result JSON block in `text` is taken out of the message and submitted as the
+   * run's result, as a real agent would through `t3_submit_output`: scripted replies and tests stay
+   * readable that way. A block that isn't JSON is dropped, since T3 would turn it down.
+   */
   finishRun(threadId: string, text: string, status = 'completed'): void {
     const t = this.get(threadId);
-    t.messages.push({ role: 'assistant', runId: t.detail.latestRunId, text });
+    const { prose, result } = splitFakeResult(text);
+    if (result !== undefined && t.detail.latestRunId) this.submitOutput(threadId, result.value);
+    t.messages.push({ role: 'assistant', runId: t.detail.latestRunId, text: prose });
     Object.assign(t.detail, { status, activeRunId: null, pendingRequestCount: 0, updatedAt: this.tick(), itemCount: t.detail.itemCount + 3 });
     const next = t.queue.shift();
     if (next !== undefined) this.beginRun(t, next);
@@ -747,6 +754,21 @@ function crc32(buf: Buffer): number {
 // ---------------------------------------------------------------------------
 // Canned replies
 // ---------------------------------------------------------------------------
+
+const FAKE_RESULT_RE = /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*yardmaster-result[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g;
+
+/** The last fenced result block of a scripted reply (its JSON, or `undefined` when there is none or it isn't JSON) and the prose around it. */
+export function splitFakeResult(text: string): { prose: string; result?: { value: unknown } } {
+  let body: string | null = null;
+  for (const m of text.matchAll(FAKE_RESULT_RE)) body = m[3] ?? '';
+  if (body === null) return { prose: text };
+  const prose = text.replace(FAKE_RESULT_RE, '$1').trim();
+  try {
+    return { prose, result: { value: JSON.parse(body) } };
+  } catch {
+    return { prose };
+  }
+}
 
 function block(obj: unknown): string {
   return `\n\n\`\`\`yardmaster-result\n${JSON.stringify(obj, null, 2)}\n\`\`\``;

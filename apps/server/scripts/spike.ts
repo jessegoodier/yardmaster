@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execa } from 'execa';
 import { CliT3Client } from '../src/t3/CliT3Client.ts';
-import { extractResultBlock } from '../src/engine/results.ts';
+import { OutputSchemaFiles } from '../src/engine/outputSchemas.ts';
+import { getThreadRuns } from '../src/t3/T3Ws.ts';
 
 const repo = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'yardmaster-spike-repo'));
 const outFile = process.argv[3] ? path.resolve(process.argv[3]) : path.join(repo, '..', 'yardmaster-spike.json');
@@ -60,35 +61,65 @@ async function main() {
     report.addProjectOut = await client.execRaw(['project', 'add', repo]).catch((e) => `ERR ${e}`);
   }
 
-  // 1) plain thread in the project root
-  const prompt1 = [
-    'This is an automated integration check. Do not edit any files.',
-    'Reply with one short sentence, then end your message with exactly this block:',
-    '```yardmaster-result',
-    '{ "status": "done", "summary": "spike ok" }',
-    '```',
-  ].join('\n');
-  const startRaw = await client.execRaw(['thread', 'start', '--json', '--title', 'Yardmaster spike [tb spik-1]', repo, '-'], prompt1);
-  report.startRaw = startRaw;
-  console.log('start raw:', startRaw);
-  const start = JSON.parse(startRaw);
-  const threadId: string = start.threadId ?? start.thread?.threadId ?? start.id;
+  // 1) plain thread in the project root, returning its result through `t3_submit_output` (T3 0.1.13+),
+  //    on T3's default provider and model with one model option set (`--option`).
+  const schemas = new OutputSchemaFiles(path.join(os.tmpdir(), 'yardmaster-spike-schemas'));
+  const implementSchema = schemas.path('implement');
+  const catalog = await client.modelCatalog();
+  const provider = catalog.providers.find((p) => p.id === catalog.defaultProvider) ?? catalog.providers[0];
+  const model = provider?.models.find((m) => m.isDefault) ?? provider?.models[0];
+  const effort = model?.options.find((o) => o.type === 'select' && /effort|reasoning/i.test(o.id));
+  const low = effort?.choices.find((c) => c.id === 'low') ?? effort?.choices[0];
+  report.selection = { provider: provider?.id, model: model?.slug, option: effort && low ? { [effort.id]: low.id } : null };
+  const prompt1 = 'This is an automated integration check. Do not edit any files. Reply with one short sentence; your summary is "spike ok".';
+  const start = await client.startThread({
+    project: repo,
+    title: 'Yardmaster spike [tb spik-1]',
+    message: prompt1,
+    provider: provider?.id,
+    model: model?.slug,
+    options: effort && low ? { [effort.id]: low.id } : null,
+    outputSchemaPath: implementSchema,
+  });
+  report.start = start;
+  console.log('start:', start);
+  const threadId = start.threadId;
   report.threadId = threadId;
   const run1 = await waitFinished(threadId, 'run1', null);
   report.run1 = { seen: run1.seen, thread: run1.thread, messages: run1.messages };
-  report.run1Result = extractResultBlock(run1.messages.filter((m) => m.role === 'assistant').map((m) => m.text));
+  report.run1Outputs = await client.runOutputs(threadId);
+  console.log('run1 outputs:', report.run1Outputs);
   save();
 
-  // 2) send a follow-up
+  // 2) a follow-up with the same schema: its result is the newer output
   const baseline = run1.thread.latestRunId;
-  const sendRaw = await client.execRaw(
-    ['thread', 'send', '--json', threadId, '-'],
-    'Second check. Do not edit files. End with:\n```yardmaster-result\n{ "status": "done", "summary": "send ok" }\n```',
-  );
-  report.sendRaw = sendRaw;
-  console.log('send raw:', sendRaw);
+  report.send = await client.send(threadId, 'Second check. Do not edit files. Your summary is "send ok".', { outputSchemaPath: implementSchema });
   const run2 = await waitFinished(threadId, 'run2', baseline);
   report.run2 = { seen: run2.seen, thread: run2.thread, messages: run2.messages };
+  report.run2Outputs = await client.runOutputs(threadId);
+  console.log('run2 outputs:', report.run2Outputs);
+  save();
+
+  // 2b) raise the effort over /ws (`thread.model-selection.set`), then check the next turn runs with it
+  const high = effort?.choices.find((c) => c.id === 'high');
+  if (provider && model && effort && high) {
+    await client.setModelSelection(threadId, { provider: provider.id, model: model.slug, options: { [effort.id]: high.id } });
+    report.send3 = await client.send(threadId, 'Third check. Do not edit files. Your summary is "effort ok".', { outputSchemaPath: implementSchema });
+    const run2b = await waitFinished(threadId, 'run2b', run2.thread.latestRunId);
+    report.run2b = { seen: run2b.seen, thread: run2b.thread };
+  }
+
+  // 2c) how big the projection is that results are read from, and how long it takes
+  const issued = JSON.parse(await client.execRaw(['auth', 'session', 'issue', '--scope', 'orchestration:read', '--ttl', '5m', '--label', 'Yardmaster spike', '--json']));
+  try {
+    const runtime = JSON.parse(fs.readFileSync(path.join(t3Home, 'userdata', 'server-runtime.json'), 'utf8')) as { origin: string };
+    const t0 = Date.now();
+    const { runs } = await getThreadRuns({ origin: runtime.origin, token: issued.token, threadId });
+    report.projection = { ms: Date.now() - t0, runs: runs.length, lastRun: runs.at(-1) };
+    console.log('projection:', { ms: Date.now() - t0, runs: runs.length });
+  } finally {
+    await client.execRaw(['auth', 'session', 'revoke', issued.sessionId]).catch(() => undefined);
+  }
   save();
 
   // 3) worktree thread that commits a file
@@ -96,20 +127,19 @@ async function main() {
   const wtPrompt = [
     'Automated integration check. Create a file named hello.txt containing the single line "hi",',
     'commit it with message "#1: add hello" and leave no uncommitted changes. Do nothing else.',
-    'End your final message with:',
-    '```yardmaster-result',
-    '{ "status": "done", "summary": "added hello.txt" }',
-    '```',
   ].join('\n');
-  const wtRaw = await client.execRaw(
-    ['thread', 'start', '--json', '--title', '#1 Spike worktree [tb spik-2]', '--worktree', 'main', '--branch', branch, repo, '-'],
-    wtPrompt,
-  );
-  report.worktreeStartRaw = wtRaw;
-  const wt = JSON.parse(wtRaw);
-  const wtId: string = wt.threadId ?? wt.thread?.threadId ?? wt.id;
+  const wt = await client.startThread({
+    project: repo,
+    title: '#1 Spike worktree [tb spik-2]',
+    message: wtPrompt,
+    worktree: { baseRef: 'main', branch },
+    outputSchemaPath: implementSchema,
+  });
+  report.worktreeStart = wt;
+  const wtId = wt.threadId;
   const run3 = await waitFinished(wtId, 'run3', null);
   report.run3 = { seen: run3.seen, thread: run3.thread, messages: run3.messages };
+  report.run3Outputs = await client.runOutputs(wtId);
   if (run3.thread.worktreePath) {
     report.run3Git = {
       log: (await execa('git', ['-C', run3.thread.worktreePath, 'log', '--oneline', '-3'])).stdout,
@@ -124,9 +154,11 @@ async function main() {
   console.log(`\nreport written to ${outFile}`);
 }
 
-main().catch((err) => {
-  report.error = String(err?.stack ?? err);
-  save();
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    report.error = String(err?.stack ?? err);
+    save();
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => client.dispose());

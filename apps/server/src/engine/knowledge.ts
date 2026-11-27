@@ -28,7 +28,7 @@ import {
 import { childLog } from '../log.ts';
 import { errorMessage, knowledgeMarker, newId, nowIso } from '../util.ts';
 import { addEvent, AppError, getBoardOrThrow, type EngineContext } from './context.ts';
-import { parseKnowledgeResult } from './results.ts';
+import { parseKnowledgeResult, type SubmittedResult } from './results.ts';
 import { buildOfRun, failKnowledgeRun, finishRun, insertRun, launchRun, modelFor, requireHealthy } from './runs.ts';
 
 const log = childLog('knowledge');
@@ -217,7 +217,7 @@ export function knowledgeAttention(ctx: EngineContext, run: RunRow, waiting: boo
 export async function finalizeKnowledge(
   ctx: EngineContext,
   run: RunRow,
-  o: { texts: string[]; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
+  o: { texts: string[]; submitted: SubmittedResult; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
 ): Promise<void> {
   const build = buildOfRun(ctx, run.id);
   if (!build || !OPEN_BUILD.includes(build.status)) return finishRun(ctx.db, run.id, { status: o.runStatus });
@@ -226,7 +226,7 @@ export async function finalizeKnowledge(
 
   if (o.runStatus !== 'completed') return fail(`The agent's run ended ${o.threadStatus.replace('_', ' ')}.`);
 
-  const parsed = parseKnowledgeResult(o.texts);
+  const parsed = parseKnowledgeResult(o.submitted);
   if (parsed.ok) {
     // The result goes on top of the graph the folder has now (a pull may have changed it meanwhile).
     syncFromProject(ctx, build.boardId);

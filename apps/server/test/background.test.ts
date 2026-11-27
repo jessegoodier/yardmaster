@@ -71,16 +71,20 @@ describe('a turn that ends while background work runs', () => {
     expect(h.task(taskId).stage).toBe('implementing');
     clock += BACKGROUND_GRACE_MS;
     await h.tick();
+    // The turn ended without its result: asked for once, then the run ends without it.
+    await h.answerResultRequest(threadId);
     const task = h.task(taskId);
     expect(task.stage).toBe('ai_review');
     expect(task.resultMissing).toBe(true);
   });
 
   it('does not wait on commands the agent does not wait on (dev servers) or on pull request watches', async () => {
-    const { taskId } = await endedInBackground([
+    const { taskId, threadId } = await endedInBackground([
       { description: 'pnpm dev', awaited: false },
       { taskId: 'pull-request-watch:github.com/o/r#3', description: 'Watching pull request #3', kind: 'monitor' },
     ]);
+    h.fake.setBackground(threadId);
+    await h.answerResultRequest(threadId);
     expect(h.task(taskId).stage).toBe('ai_review');
     expect(h.task(taskId).resultMissing).toBe(true);
   });
@@ -98,6 +102,9 @@ describe('a turn that ends while background work runs', () => {
     h.fake.failNextBackground = true;
     h.fake.finishRun(threadId, 'Still checking.');
     await h.tick();
+    // No result, and the failed read doesn't hold the run: it asks for the result.
+    h.fake.setBackground(threadId);
+    await h.answerResultRequest(threadId);
     expect(h.task(taskId).stage).toBe('ai_review');
   });
 

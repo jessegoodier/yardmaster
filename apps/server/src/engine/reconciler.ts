@@ -23,7 +23,7 @@ import { finalizeIdeas, ideasAttention } from './ideas.ts';
 import { finalizeImport, importAttention } from './imports.ts';
 import { finalizeKnowledge, knowledgeAttention } from './knowledge.ts';
 import { adoptChatRuns, chatsToSync, finalizeInsight, insightAttention, insightProgress } from './insights.ts';
-import { parseImplementResult, parsePlanResult, parseReviewResult, parseSpecResult } from './results.ts';
+import { parseImplementResult, parsePlanResult, parseReviewResult, parseSpecResult, type SubmittedResult } from './results.ts';
 import { finalizeAudit, securityAttention } from './security.ts';
 import { ThreadSettler } from './settle.ts';
 import {
@@ -32,6 +32,7 @@ import {
   launching,
   launchRun,
   notifyFailed,
+  outputSchemaPath,
   recordBoardFacts,
   recoverStartingRun,
   reviewRunFor,
@@ -56,6 +57,8 @@ export class Reconciler {
   /** threadId → status|updatedAt|latestRunId seen on the last tick. */
   private readonly seen = new Map<string, string>();
   private readonly settler: ThreadSettler;
+  /** Runs asked for a missing result → the ordinal of the T3 run that asks (in memory: a restart just finalizes). */
+  private readonly nudges = new Map<string, number>();
 
   constructor(
     private readonly ctx: EngineContext,
@@ -345,13 +348,27 @@ export class Reconciler {
   }
 
   private async finalize(run: RunRow, thread: ThreadDetail, bad: boolean): Promise<void> {
+    // The follow-up asking for a missing result hasn't started yet (T3 still shows the turn before it).
+    const nudge = this.nudges.get(run.id);
+    if (nudge && (runOrdinal(thread.latestRunId) ?? 0) < nudge) return;
+    this.nudges.delete(run.id);
+    let submitted: SubmittedResult = null;
+    if (run.outputSchemaKind && !bad) {
+      submitted = await this.submittedResult(run, thread.threadId);
+      // Kinds with their own correction turn (plans, ideas, imports, audits, knowledge) ask through it.
+      const asksItself = run.threadRole !== 'task' && run.threadRole !== 'review';
+      if (submitted === null && !asksItself && !run.outputNudged && !run.external && (await this.askForResult(run, thread))) return;
+    }
     const { texts, cut } = await this.collectTexts(run, thread.threadId);
-    log.info({ runId: run.id, kind: run.kind, status: thread.status, messages: texts.length }, 'run finished');
-    if (run.threadRole === 'plan') return run.kind === 'spec' ? this.finalizeSpec(run, thread, bad, texts) : this.finalizePlan(run, thread, bad, texts);
-    if (run.threadRole === 'review') return this.finalizeReview(run, thread, bad, texts);
+    log.info({ runId: run.id, kind: run.kind, status: thread.status, messages: texts.length, submitted: submitted !== null }, 'run finished');
+    if (run.threadRole === 'plan') {
+      return run.kind === 'spec' ? this.finalizeSpec(run, thread, bad, texts, submitted) : this.finalizePlan(run, thread, bad, texts, submitted);
+    }
+    if (run.threadRole === 'review') return this.finalizeReview(run, thread, bad, submitted);
     if (run.threadRole === 'ideas') {
       return finalizeIdeas(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -361,6 +378,7 @@ export class Reconciler {
     if (run.threadRole === 'security') {
       return finalizeAudit(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -370,6 +388,7 @@ export class Reconciler {
     if (run.threadRole === 'knowledge') {
       return finalizeKnowledge(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -379,6 +398,7 @@ export class Reconciler {
     if (run.threadRole === 'import') {
       return finalizeImport(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -394,10 +414,44 @@ export class Reconciler {
         seenRunId: cut ? cut.lastRunId : thread.latestRunId,
       });
     }
-    return this.finalizeTaskRun(run, thread, bad, texts);
+    return this.finalizeTaskRun(run, thread, bad, texts, submitted);
   }
 
-  private async finalizeTaskRun(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  /**
+   * The latest result a run submitted: from its own T3 run or a later one on the same thread (the
+   * follow-up that asked for a missing result). Null when there is none.
+   */
+  private async submittedResult(run: RunRow, threadId: string): Promise<SubmittedResult> {
+    const base = baseOrdinal(run);
+    const outputs = await this.ctx.t3.runOutputs(threadId);
+    const own = outputs.filter((o) => (runOrdinal(o.runId) ?? Infinity) > base).at(-1);
+    return own ? { value: own.value } : null;
+  }
+
+  /**
+   * The run's turn ended without submitting its result: ask once, with the same schema, without
+   * redoing the work. The run stays open until that turn ends. False when the ask couldn't be sent.
+   */
+  private async askForResult(run: RunRow, thread: ThreadDetail): Promise<boolean> {
+    const { ctx } = this;
+    try {
+      const res = await ctx.t3.send(thread.threadId, ctx.prompts.render('output-missing', {}), { outputSchemaPath: outputSchemaPath(ctx, run) });
+      ctx.db.update(runs).set({ outputNudged: true }).where(eq(runs.id, run.id)).run();
+      this.nudges.set(run.id, runOrdinal(res.runId ?? null) ?? (runOrdinal(thread.latestRunId) ?? 0) + 1);
+      this.seen.delete(thread.threadId);
+      if (run.boardId) {
+        addEvent(ctx.db, { boardId: run.boardId, taskId: run.taskId, planId: run.planId, runId: run.id, type: 'result_requested', payload: { message: 'The agent ended without submitting its result; asked for it again.' } });
+      }
+      if (run.taskId) emitTask(ctx, run.taskId);
+      log.info({ runId: run.id, kind: run.kind }, 'run ended without a result; asked for it');
+      return true;
+    } catch (err) {
+      log.warn({ runId: run.id, err: errorMessage(err) }, 'could not ask for the missing result');
+      return false;
+    }
+  }
+
+  private async finalizeTaskRun(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult) {
     const { ctx } = this;
     const task = ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!)).get();
     if (!task) return finishRun(ctx.db, run.id, { status: 'completed' });
@@ -417,7 +471,7 @@ export class Reconciler {
       return;
     }
 
-    const parsed = parseImplementResult(texts);
+    const parsed = parseImplementResult(submitted);
     const resultRaw = parsed.raw;
     if (parsed.ok && parsed.value.status === 'blocked') {
       const v = parsed.value;
@@ -532,7 +586,7 @@ export class Reconciler {
     });
   }
 
-  private async finalizeReview(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizeReview(run: RunRow, thread: ThreadDetail, bad: boolean, submitted: SubmittedResult) {
     const { ctx } = this;
     const task = ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!)).get();
     if (!task) return finishRun(ctx.db, run.id, { status: 'completed' });
@@ -551,7 +605,7 @@ export class Reconciler {
     };
 
     if (bad) return failReview(BAD_TO_RUN_STATUS[thread.status] ?? 'failed', `review run ended ${thread.status}`, null);
-    const parsed = parseReviewResult(texts);
+    const parsed = parseReviewResult(submitted);
     if (!parsed.ok) return failReview('completed', parsed.errors.join('; '), parsed.raw);
 
     const review = parsed.value;
@@ -711,12 +765,12 @@ export class Reconciler {
     emitPlan(ctx, plan.id);
   }
 
-  private async finalizeSpec(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizeSpec(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult) {
     const { ctx } = this;
     const plan = this.openPlanOf(run, thread, bad);
     if (!plan) return;
     const lastText = texts.at(-1) ?? '';
-    const parsed = parseSpecResult(texts);
+    const parsed = parseSpecResult(submitted);
     const top = ctx.db.$client.prepare('SELECT COALESCE(MAX(round), 0) AS r FROM plan_spec_rounds WHERE plan_id = ?').get(plan.id) as { r: number };
     const round = top.r + 1;
     const row = { id: newId(), planId: plan.id, round, runId: run.id, rawText: lastText, createdAt: nowIso() };
@@ -741,13 +795,13 @@ export class Reconciler {
     await this.correctPlanner(run, thread, plan, parsed.raw, parsed.errors, "planner's spec");
   }
 
-  private async finalizePlan(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizePlan(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult) {
     const { ctx } = this;
     const plan = this.openPlanOf(run, thread, bad);
     if (!plan) return;
     const lastText = texts.at(-1) ?? '';
 
-    let parsed = parsePlanResult(texts);
+    let parsed = parsePlanResult(submitted);
     if (parsed.ok && parsed.value.tasks.length > plan.options.maxTasks) {
       parsed = { ok: false, raw: parsed.raw, errors: [`too many tasks: ${parsed.value.tasks.length} (max ${plan.options.maxTasks})`], missing: false };
     }
