@@ -1,0 +1,77 @@
+apps/server/src/engine/runs.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 38,41-42,120-121,130,561,601,705,714
+apps/server/src/engine/ideas.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 146,160
+apps/web/src/components/drawer/OverviewTab.tsx
+  s_19cdd92c1667b7::t_b728b3cc04221d 22,402-405
+  s_19cdd92c1667b7::t_4b6cf074f12bf5 381-382,397-401
+  s_19cdd92c1667b7::t_7ec75311cb7fab 406
+apps/server/src/engine/insights.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 135,153
+apps/server/src/db/views.ts
+  s_19cdd92c1667b7::t_d0f95c95ddb35f 4,40
+  s_19cdd92c1667b7::t_763fa71fda8480 403-404
+apps/server/src/db/schema.ts
+  s_19cdd92c1667b7::t_d0f95c95ddb35f 72-73
+apps/server/src/engine/boards.ts
+  s_19cdd92c1667b7::t_eaa99199908ea0 8,129,151
+apps/server/src/engine/imports.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 270,280
+packages/shared/src/index.ts
+  s_19cdd92c1667b7::t_fbcd6156e440c3 16
+packages/shared/src/roleModels.ts
+  s_19cdd92c1667b7::t_fbcd6156e440c3 1-53
+apps/web/src/components/BoardSettingsFields.tsx
+  s_19cdd92c1667b7::t_a1d7b6df5e99ce 183-189,192-198
+  s_19cdd92c1667b7::t_281695462ab818 10,16,65-66,70,173-175,177-178,180-182,190-191,199-201
+  s_19cdd92c1667b7::t_ab6f667ee84385 164
+apps/web/src/components/security/AuditDialog.tsx
+  s_19cdd92c1667b7::t_a1d7b6df5e99ce 186
+apps/server/src/engine/security.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 165,180
+apps/web/src/components/plan/PlanComposerDialog.tsx
+  s_19cdd92c1667b7::t_b728b3cc04221d 133-137,141,143
+  s_19cdd92c1667b7::t_bc047fef18a5ee 8,10,52
+apps/web/src/components/RoleModelsFields.tsx
+  s_19cdd92c1667b7::t_b7f8edbddfe5d8 1-143
+apps/server/src/engine/plans.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 84,100
+apps/server/src/engine/knowledge.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 138,152
+apps/web/src/components/ModelSelect.tsx
+  s_19cdd92c1667b7::t_b7f8edbddfe5d8 102-107
+apps/server/src/db/modelWarnings.ts
+  s_19cdd92c1667b7::t_763fa71fda8480 1-23
+apps/server/test/models.test.ts
+  s_19cdd92c1667b7::t_32db5cd1157546 1-162
+apps/server/src/engine/models.ts
+  s_19cdd92c1667b7::t_de27f04a4be5d3 12,14,86,104-105,150,156
+  s_19cdd92c1667b7::t_e2d7b299da37f7 1-11,13,15-85,87-103,106-149,151-155,157-162
+packages/shared/src/views.ts
+  s_19cdd92c1667b7::t_763fa71fda8480 32,168-171
+apps/web/src/components/ModelOptions.tsx
+  s_19cdd92c1667b7::t_b728b3cc04221d 2,4,70-82
+  s_19cdd92c1667b7::t_b7f8edbddfe5d8 1,3,5-69,83
+packages/shared/src/contracts.ts
+  s_19cdd92c1667b7::t_c4926e227bb602 316-339,346,361
+apps/web/src/components/board/BoardSettingsDialog.tsx
+  s_19cdd92c1667b7::t_ab6f667ee84385 1,105,121,123,194-199
+docs/api.md
+  s_19cdd92c1667b7::t_069d03cb638b13 272-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6de87fac2a04ccacd048fb73b13d2e6887433eb0",
+  "prompts": {},
+  "sessions": {
+    "s_19cdd92c1667b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b23773bd-a676-4467-90ec-bd26017f5010",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
