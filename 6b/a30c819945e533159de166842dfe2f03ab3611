@@ -1,0 +1,61 @@
+apps/server/prompts/output-missing.md
+  s_19cdd92c1667b7::t_0e590eadf06117 1-3
+apps/server/src/engine/engine.ts
+  s_a10a62a6ca0afb::t_c4e26d0d1bb5c2 2,19,71
+apps/server/src/engine/ideas.ts
+  s_19cdd92c1667b7::t_09e85227496a50 29,158,276,286,361
+apps/server/src/engine/imports.ts
+  s_399d6c1f74376f::t_5c32f09b2d7312 15,336,345
+apps/server/src/engine/knowledge.ts
+  s_399d6c1f74376f::t_345a42df7f5e60 31,220,229
+apps/server/src/engine/prompts.ts
+  s_399d6c1f74376f::t_29903064d40f5b 38-39,61-68,72,84-104
+apps/server/src/engine/runs.ts
+  s_19cdd92c1667b7::t_d3f32ae98661ea 37,64,91,101-105,123,132
+apps/server/src/engine/security.ts
+  s_399d6c1f74376f::t_f472a823f096b0 24,231,240
+apps/server/src/http/app.ts
+  s_399d6c1f74376f::t_5372c496880e11 219
+apps/server/src/t3/FakeT3Client.ts
+  s_399d6c1f74376f::t_7a923fdc23c6ce 366-371,374-376,758-772
+apps/web/src/routes/SettingsPage.tsx
+  s_399d6c1f74376f::t_1c8a0a53f43165 223,227-235
+packages/shared/src/views.ts
+  s_399d6c1f74376f::t_e1657ffb674e04 603-604
+apps/server/src/engine/context.ts
+  s_19cdd92c1667b7::t_f640d29dc3437d 15,33-34
+apps/server/src/engine/results.ts
+  s_19cdd92c1667b7::t_66ea44f73e9cb3 1,26-28,30,36-39,44-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ba30c819945e533159de166842dfe2f03ab3611",
+  "prompts": {},
+  "sessions": {
+    "s_19cdd92c1667b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b23773bd-a676-4467-90ec-bd26017f5010",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    },
+    "s_399d6c1f74376f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35f563ea-d0c7-4589-980d-33c3cdba5283",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    },
+    "s_a10a62a6ca0afb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a42c2dc8-07ce-4ef0-9c70-d8883236db19",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
