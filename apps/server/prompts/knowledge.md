@@ -69,36 +69,15 @@ Empty{{#fresh}} (the user asked to build it again from scratch){{/fresh}}: you s
 
 {{/hasBrief}}
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "1-2 sentences: what these files added to the graph",
-  "digest": "Markdown, up to ~350 words: what every agent on this project should know from ALL the context files",
-  "files": [{ "file": "spec.pdf", "summary": "One line: what the file is and what it covers" }],
-  "nodes": [
-    {
-      "key": "refund-window",
-      "name": "Refund window",
-      "type": "constraint",
-      "summary": "The facts, specific, in 1-4 sentences (under 500 characters)",
-      "aliases": ["Other names the files or the code use"],
-      "sources": [{ "file": "spec.pdf", "where": "p. 4, Refunds", "quote": "a short exact quote" }],
-      "code": ["src/billing/refunds.ts"]
-    }
-  ],
-  "edges": [{ "from": "refund-window", "to": "refunds", "relation": "constrains", "file": "spec.pdf" }]
-}
-```
+When you are done, submit your result with `t3_submit_output`.
 
 - `digest` replaces the overview{{#hasGraph}} above{{/hasGraph}}: cover the goal, the key requirements,
   decisions and constraints, and the conflicts and open questions, across all the files{{#hasGraph}} (the
   overview above plus yours){{/hasGraph}}. Bold lead-ins and short lists, no headings.
 - `files`: one entry per file you were asked to read, by its file name.
-- `nodes`: one per distinct thing; keys are short kebab-case ids. Every new node needs at least one
-  source among the files you read{{#hasGraph}} or the other files listed above{{/hasGraph}}, with the page,
-  section or heading in `where`. Aim for the nodes that carry decisions: usually 5-40 per file, more for
-  long specs.
+- `nodes`: one per distinct thing. Every new node needs at least one source among the files you read{{#hasGraph}}
+  or the other files listed above{{/hasGraph}}, with the page, section or heading in `where`. Aim for the nodes
+  that carry decisions: usually 5-40 per file, more for long specs.
 - Types: {{typeGuide}}
 - `edges` read as "from, relation, to" (`refund-window` constrains `refunds`). Prefer these relations:
   {{relations}}. Name the file that says so.

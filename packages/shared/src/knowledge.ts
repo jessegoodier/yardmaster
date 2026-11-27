@@ -129,47 +129,72 @@ const nodeKey = z
 
 export const KnowledgeSourceInput = z.object({
   /** The file's name as listed in the prompt. */
-  file: z.string().trim().min(1),
+  file: z.string().trim().min(1).describe("The file's name as listed in the prompt."),
   /** Page, section or heading. */
-  where: clipped(160).default(''),
+  where: clipped(160).default('').describe('Page, section or heading where the file says it.'),
   /** A short exact quote that backs the node. */
-  quote: clipped(400).default(''),
-});
+  quote: clipped(400).default('').describe('A short exact quote that backs the node.'),
+}).describe('Where a file says something.');
 
 export const KnowledgeNodeInput = z.object({
-  key: nodeKey,
-  name: clipped(120).pipe(z.string().min(1)),
-  type: nodeType,
-  summary: clipped(700).pipe(z.string().min(1)),
-  aliases: capped(clipped(80), 12).default([]),
-  sources: capped(KnowledgeSourceInput, 10).default([]),
+  key: nodeKey.describe('Short kebab-case id, e.g. refund-window. Repeat an existing key to update that node.'),
+  name: clipped(120).pipe(z.string().min(1)).describe('Short display name.'),
+  type: nodeType.describe(`What kind of thing it is: ${KNOWLEDGE_NODE_TYPES.join(', ')}.`),
+  summary: clipped(700)
+    .pipe(z.string().min(1))
+    .describe('The facts, specific, in 1-4 sentences (under 500 characters). When updating a node, the full new summary.'),
+  aliases: capped(clipped(80), 12).default([]).describe('Other names the files or the code use for it.'),
+  sources: capped(KnowledgeSourceInput, 10)
+    .default([])
+    .describe('Where the files say it. Every new node needs at least one.'),
   /** Repo-relative paths where this lives in the code (checked by the agent). */
-  code: capped(clipped(300), 10).default([]),
-});
+  code: capped(clipped(300), 10)
+    .default([])
+    .describe('Repo-relative paths where this lives in the code. Only paths you found.'),
+}).describe('One thing that matters for building the project.');
 export type KnowledgeNodeInput = z.infer<typeof KnowledgeNodeInput>;
 
 export const KnowledgeEdgeInput = z.object({
-  from: nodeKey,
-  to: nodeKey,
-  relation: clipped(60).pipe(z.string().min(1)),
+  from: nodeKey.describe('Key of the node the relation starts at.'),
+  to: nodeKey.describe('Key of the node the relation points to.'),
+  relation: clipped(60)
+    .pipe(z.string().min(1))
+    .describe(`Reads "from, relation, to". Prefer: ${KNOWLEDGE_RELATIONS.join(', ')}.`),
   /** The file that says so. */
-  file: z.string().trim().optional(),
-});
+  file: z.string().trim().optional().describe('The file that says so.'),
+}).describe('A link between two nodes.');
 
 export const MAX_BUILD_NODES = 400;
 export const MAX_BUILD_EDGES = 800;
 
 export const KnowledgeResult = z.object({
   /** One or two sentences: what this build learned. */
-  summary: clipped(600).pipe(z.string().min(1)),
+  summary: clipped(600).pipe(z.string().min(1)).describe('1-2 sentences: what these files added to the graph.'),
   /** Markdown: what every agent should know from all the context files (replaces the previous one). */
-  digest: clipped(8000).pipe(z.string().min(1)),
+  digest: clipped(8000)
+    .pipe(z.string().min(1))
+    .describe(
+      'Markdown, up to about 350 words, bold lead-ins and short lists, no headings: what every agent on this project should know from all the context files. Replaces the previous overview.',
+    ),
   files: z
-    .array(z.object({ file: z.string().trim().min(1), summary: clipped(600).default(''), skipped: clipped(300).optional() }))
-    .default([]),
-  nodes: capped(KnowledgeNodeInput, MAX_BUILD_NODES).default([]),
-  edges: capped(KnowledgeEdgeInput, MAX_BUILD_EDGES).default([]),
-});
+    .array(
+      z
+        .object({
+          file: z.string().trim().min(1).describe('The file name as listed in the prompt.'),
+          summary: clipped(600).default('').describe('One line: what the file is and what it covers.'),
+          skipped: clipped(300).optional().describe('Only for a file you could not read: the reason.'),
+        })
+        .describe('What happened to one file you were asked to read.'),
+    )
+    .default([])
+    .describe('One entry per file you were asked to read.'),
+  nodes: capped(KnowledgeNodeInput, MAX_BUILD_NODES)
+    .default([])
+    .describe('One node per distinct thing; usually 5-40 per file, more for long specs.'),
+  edges: capped(KnowledgeEdgeInput, MAX_BUILD_EDGES)
+    .default([])
+    .describe('Links between nodes. Both keys must be nodes you list here or nodes already in the graph.'),
+}).describe('The knowledge graph additions an agent builds from the context files.');
 export type KnowledgeResult = z.infer<typeof KnowledgeResult>;
 
 // ---------------------------------------------------------------------------

@@ -57,7 +57,7 @@ that would be costly to redo? Then let the user pick before you build:
 2. Make each look like the real app: its colours, fonts, spacing and components (copy the values you need
    inline) and realistic content, not lorem ipsum. Show the states that matter (empty, loading, error, hover).
    The options should differ in direction, not in small details.
-3. Do not change the repo yet. End with `"status": "options"`, a one-line `question` and the pages in
+3. Do not change the repo yet. Submit your result with `"status": "options"`, a one-line `question` and the pages in
    `options` (see Output). The user picks one, a mix, or asks for another round; their answer comes here.
 Skip this for most tasks: back-end work, bug fixes, refactors, or UI work whose look the description or the
 existing app already pins down.
@@ -72,19 +72,6 @@ Create the folder if needed and never commit screenshots. Name each file after w
 Skip this for changes nobody can see, or when you cannot run the app.
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "status": "done | blocked | options",
-  "tldr": "For the human reviewer: 1-3 short plain-language lines on what changed and what to check by hand",
-  "summary": "What you did, 2-6 sentences (for options: what the options explore)",
-  "changes": ["notable change 1", "…"],
-  "testsRun": ["command → result"],
-  "followUps": ["optional suggested follow-up tasks"],
-  "blockedReason": "only if status is blocked",
-  "question": "only if status is options: what the user should decide, one line",
-  "options": [{ "file": "a-sidebar-nav.html", "title": "Sidebar navigation", "summary": "the idea and its trade-off, 1-2 lines" }]
-}
-```
+When you are done, submit your result with `t3_submit_output`. Use status `blocked` if you could not finish
+(and say why in `blockedReason`), and `options` only for the design options step above.
 Leave out `options` unless status is `options`.

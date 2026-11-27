@@ -52,30 +52,13 @@ analytics, is one too), but don't quote them in drafts.
 {{existingIdeas}}
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "1-2 sentences: what you looked at and what stands out",
-  "suggestedBrief": "{{#needsBrief}}The brief you were asked to write above{{/needsBrief}}{{^needsBrief}}Leave empty{{/needsBrief}}",
-  "ideas": [
-    {
-      "kind": "build | do",
-      "title": "Imperative, < 70 chars",
-      "description": "1-2 plain sentences for the card: what to do and how it helps people find or use the product",
-      "details": "Markdown. build: for the coding agent: where (files), how, what to watch out for. do: the steps, and where and when to post",
-      "draft": "do: the ready-to-use copy in markdown (post, email, listing text); empty for build",
-      "acceptanceCriteria": ["build: observable, testable statements; empty for do"],
-      "touches": ["build: repo-relative paths like src/pages/index.tsx; empty for do"],
-      "impact": "high | medium | low",
-      "difficulty": "easy | medium | hard"
-    }
-  ]
-}
-```
-
-- `impact`: how much it could grow awareness, sign-ups or usage. high = clearly worth doing soon,
+When you are done, submit your result with `t3_submit_output`.
+{{#needsBrief}}- Fill `suggestedBrief` with the brief you were asked to write above.
+{{/needsBrief}}{{^needsBrief}}- Leave `suggestedBrief` empty.
+{{/needsBrief}}- `impact`: how much it could grow awareness, sign-ups or usage. high = clearly worth doing soon,
   low = nice to have.
 - `difficulty`: easy = an hour or a few files, no open questions; medium = an afternoon, several
   files or one decision to make; hard = days of work, design work, or a risk of breaking things.
+- For `build` tasks, fill `touches` and `acceptanceCriteria`. For `do` tasks leave them empty, and put the
+  ready-to-use copy in `draft` when the task involves writing.
 - Order the tasks from best to worst value for the effort.

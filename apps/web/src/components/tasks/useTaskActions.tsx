@@ -124,7 +124,7 @@ async function send(
 }
 
 const COMMIT_REQUEST =
-  'Please commit all outstanding changes on your branch so the worktree is clean (no uncommitted or untracked files), then end with the same yardmaster-result block as before.';
+  'Please commit all outstanding changes on your branch so the worktree is clean (no uncommitted or untracked files), then submit your result again with t3_submit_output, as before.';
 
 export function useTaskActions() {
   const qc = useQueryClient();

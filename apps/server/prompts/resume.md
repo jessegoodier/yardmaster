@@ -5,5 +5,5 @@ continue the task until it is complete.
 Note from the user: {{note}}
 {{/note}}
 
-End with the same ```yardmaster-result``` block format as before; its `tldr` covers the whole task, not just
+When you finish, submit your result with `t3_submit_output`, as before; its `tldr` covers the whole task, not just
 this round.

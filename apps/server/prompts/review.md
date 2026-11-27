@@ -74,17 +74,5 @@ may be merged without anyone reviewing them, so score higher when unsure.
   anything you could not verify.
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "verdict": "pass | changes_requested",
-  "summary": "1-4 sentences",
-  "humanReview": { "score": <1-10, a number>, "reason": "one sentence: why a human should or need not look" },
-  "findings": [
-    { "severity": "blocker | major | minor | nit",
-      "file": "path", "line": 42,
-      "title": "short", "detail": "what and why", "suggestion": "how to fix" }
-  ]
-}
-```
+When you are done, submit your verdict with `t3_submit_output`. `humanReview.score` is a number from 1 to 10, not
+text. Leave `findings` empty when you have none.
