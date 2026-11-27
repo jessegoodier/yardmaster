@@ -1,0 +1,20 @@
+README.md
+  h_cca6aa2712613d 216-217
+SPEC.md
+  h_cca6aa2712613d 421,423-424,432,443,445-451,787-788
+docs/api.md
+  h_cca6aa2712613d 194,205,207,229,259,306
+docs/plans/t3-0.1.13-features.md
+  h_cca6aa2712613d 3,50-52,83-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "630dcf074d99e74e9f2ad737ddb5723ab365a579",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
