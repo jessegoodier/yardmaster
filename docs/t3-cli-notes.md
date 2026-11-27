@@ -137,6 +137,20 @@ incompatibly.
   `runs[]` with `output`. `thread.model-selection.set` changes a thread's model and options.
 - Plans for using these: [`plans/t3-0.1.13-features.md`](plans/t3-0.1.13-features.md).
 
+### Live spike on 0.1.13 (2026-11-27, Kiro `claude-opus-5.5`)
+
+- `thread start --output-schema <implement.json> --option reasoningEffort=low`: the agent submitted through
+  `t3_submit_output`. `orchestration.getThreadProjection` returned it as `runs[0].output.value`, and the run's
+  `modelSelection.options` was `[{ id: "reasoningEffort", value: "low" }]`.
+- `thread send --output-schema`: the new run's result is a separate entry (`runs[1].output`). Earlier results stay.
+- `thread.model-selection.set` with `reasoningEffort: high`, then `thread send`: the next run ran with `high`
+  (its `modelSelection` in the projection). So fix-round escalation on the task thread works as built.
+- Worktree start (`--worktree main --branch …` plus a schema): the agent committed and submitted a result naming
+  the commit.
+- The projection for a 3-run thread: 14–77 ms, about 9 KB for `runs`.
+- T3's default model can have no effort option (Kiro `default` has only `mode`), so the spike picks the first
+  enabled model that has one.
+
 ## Side effects of the spike
 
 - Project `yardmaster-spike-repo` (scratch repo in the session scratchpad) was added to T3 with two finished
