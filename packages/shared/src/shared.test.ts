@@ -234,7 +234,7 @@ function tv(p: Partial<TaskView> = {}): TaskView {
     priority: 'medium', touches: [], position: n, stage: 'ready', stageReason: null, attention: null, column: 'ready',
     threadId: null, threadLink: null, branch: null, worktreePath: null, fixRound: 0, reviewRound: 0, reviewScore: null,
     reviewScoreReason: null, skipAiReview: false, runNext: false, providerOverride: null, modelOverride: null, lastSummary: null,
-    lastMessage: null, resultMissing: false, prUrl: null, lastThreadStatus: null, lastActivityAt: null, startedAt: null,
+    lastMessage: null, failureKind: null, openPullRequests: 0, resultMissing: false, prUrl: null, lastThreadStatus: null, lastActivityAt: null, startedAt: null,
     completedAt: null, activitySinceReview: false, deps: [], blockedBy: [], waitingOn: [], activeRun: null,
     findings: { open: {}, total: 0 }, design: null, diffStat: null, quietMinutes: null,
     createdAt: new Date(2026, 10, 5, 9).toISOString(), updatedAt: new Date(2026, 10, 5, 9).toISOString(),

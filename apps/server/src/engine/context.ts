@@ -32,6 +32,8 @@ export interface EngineContext {
   background: BackgroundWatch;
   /** The JSON Schema files runs return their results against (`--output-schema`). */
   outputSchemas: OutputSchemaFiles;
+  /** Open linked pull requests per task as T3 last reported them (more than one is worth a note on the card). */
+  openPullRequests: Map<string, number>;
 }
 
 export class AppError extends Error {
@@ -69,6 +71,7 @@ export function viewCtx(ctx: EngineContext) {
   return {
     staleAfterMinutes: ctx.settings.get().staleAfterMinutes,
     backgroundOf: (runId: string) => ctx.background.workOf(runId).map(backgroundLabel),
+    openPullRequestsOf: (taskId: string) => ctx.openPullRequests.get(taskId) ?? 0,
   };
 }
 

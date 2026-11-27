@@ -69,6 +69,7 @@ export class Engine {
       fetch: o.fetch ?? globalThis.fetch,
       background: new BackgroundWatch(o.t3),
       outputSchemas: new OutputSchemaFiles(path.join(o.config.dataDir, 'schemas')),
+      openPullRequests: new Map(),
     };
     this.scheduler = new Scheduler(this.ctx);
     this.reconciler = new Reconciler(this.ctx, () => this.scheduler.run());

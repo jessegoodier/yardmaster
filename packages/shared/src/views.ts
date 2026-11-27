@@ -22,6 +22,7 @@ import type {
   Priority,
   ProjectImportStatus,
   ReviewStrictness,
+  RunErrorKind,
   RunKind,
   RunStatus,
   Severity,
@@ -259,6 +260,10 @@ export interface TaskView {
   modelOverride: string | null;
   lastSummary: string | null;
   lastMessage: string | null;
+  /** Why the latest run of a failed task ended (usage limit, crash, …); null when it isn't failed or the run had no reason. */
+  failureKind: RunErrorKind | null;
+  /** Linked pull requests T3 reports as still open (the card shows it above 1). Not stored: read each reconcile tick. */
+  openPullRequests: number;
   resultMissing: boolean;
   prUrl: string | null;
   lastThreadStatus: string | null;
@@ -403,6 +408,8 @@ export interface RunView {
   /** Agent summary from the result block, when there is one. */
   summary: string | null;
   error: string | null;
+  /** What kind of failure `error` is, for a run that ended badly. */
+  errorKind: RunErrorKind | null;
   external: boolean;
   startedAt: string;
   finishedAt: string | null;

@@ -26,6 +26,7 @@ import {
   type PlanView,
   type ProjectImportView,
   type SpecRoundView,
+  type RunErrorKind,
   type RunView,
   type ScreenshotView,
   type SecurityOpenCounts,
@@ -74,6 +75,8 @@ export interface ViewCtx {
   now?: number;
   /** Background work an open run's ended turn waits on (kept in memory by the engine). */
   backgroundOf?: (runId: string) => string[];
+  /** Linked pull requests T3 last reported as open for a task (kept in memory by the engine). */
+  openPullRequestsOf?: (taskId: string) => number;
 }
 
 function depViewsFor(db: Db, taskIds: string[]): Map<string, TaskDepView[]> {
@@ -138,6 +141,23 @@ function findingCountsFor(db: Db, taskIds: string[]): Map<string, FindingCounts>
   return out;
 }
 
+/** Why the latest run of each failed task ended (a task that is not failed has none). */
+function failureKindsFor(db: Db, rows: TaskRow[]): Map<string, RunErrorKind> {
+  const out = new Map<string, RunErrorKind>();
+  const ids = rows.filter((t) => t.stage === 'failed').map((t) => t.id);
+  if (ids.length === 0) return out;
+  const found = db
+    .select({ taskId: runs.taskId, errorKind: runs.errorKind })
+    .from(runs)
+    .where(inArray(runs.taskId, ids))
+    .orderBy(asc(runs.startedAt))
+    .all();
+  const latest = new Map<string, RunErrorKind | null>();
+  for (const r of found) latest.set(r.taskId!, r.errorKind); // latest run wins, even when it has no kind
+  for (const [id, k] of latest) if (k) out.set(id, k);
+  return out;
+}
+
 /** Each task's latest round of design options. */
 function designSummariesFor(db: Db, taskIds: string[]): Map<string, DesignSummaryView> {
   const out = new Map<string, DesignSummaryView>();
@@ -173,6 +193,7 @@ export function buildTaskViews(db: Db, rows: TaskRow[], ctx: ViewCtx): TaskView[
   const open = openRunsFor(db, ids);
   const findings = findingCountsFor(db, ids);
   const designs = designSummariesFor(db, ids);
+  const failureKinds = failureKindsFor(db, rows);
   const now = ctx.now ?? Date.now();
 
   return rows.map((t) => {
@@ -220,6 +241,8 @@ export function buildTaskViews(db: Db, rows: TaskRow[], ctx: ViewCtx): TaskView[
       modelOverride: t.modelOverride,
       lastSummary: t.lastSummary,
       lastMessage: t.lastMessage,
+      failureKind: failureKinds.get(t.id) ?? null,
+      openPullRequests: ctx.openPullRequestsOf?.(t.id) ?? 0,
       resultMissing: t.resultMissing,
       prUrl: t.prUrl,
       lastThreadStatus: t.lastThreadStatus,
@@ -269,6 +292,7 @@ export function runView(r: RunRow): RunView {
     resultJson: r.resultJson,
     summary: json && typeof json.summary === 'string' ? json.summary : null,
     error: r.error,
+    errorKind: r.errorKind,
     external: r.external,
     startedAt: r.startedAt,
     finishedAt: r.finishedAt,
