@@ -3,7 +3,9 @@ import { extractResultBlock, parseImplementResult, parsePlanResult, parseReviewR
 import { PromptStore, renderTemplate, TEMPLATE_NAMES } from './engine/prompts.ts';
 import { buildArgs, parseT3Cmd, SAFE_ARG, type Launcher } from './t3/launcher.ts';
 import { parseStartOutput } from './t3/CliT3Client.ts';
-import { normalizeModelCatalog, prUrlOf, prStateOf, resolveModelSelection } from './t3/T3Client.ts';
+import { meetsMinT3Version } from '@yardmaster/shared';
+import { normalizeModelCatalog, normalizeRunOutputs, normalizeSummary, prUrlOf, prStateOf, resolveModelSelection } from './t3/T3Client.ts';
+import { isHealthy } from './t3/health.ts';
 import { parseNumstat } from './git/git.ts';
 import { slugify, taskBranchName } from './util.ts';
 
@@ -191,6 +193,56 @@ describe('CLI output parsing (docs/t3-cli-notes.md)', () => {
   });
 });
 
+describe('T3 0.1.13 surfaces', () => {
+  it('compares T3 versions against the minimum, counting pre-releases as their base version', () => {
+    expect(meetsMinT3Version('0.1.13')).toBe(true);
+    expect(meetsMinT3Version('v0.1.14-nightly.20261127.5332')).toBe(true);
+    expect(meetsMinT3Version('0.1.13-nightly.20261125.5245')).toBe(true);
+    expect(meetsMinT3Version('0.2.0')).toBe(true);
+    expect(meetsMinT3Version('1.0.0-preview.1')).toBe(true);
+    expect(meetsMinT3Version('0.1.12')).toBe(false);
+    expect(meetsMinT3Version('0.1.8-nightly.20261104.4165')).toBe(false);
+    expect(meetsMinT3Version('0.0.99')).toBe(false);
+    expect(meetsMinT3Version('fake')).toBeNull();
+    expect(isHealthy({ cliFound: true, serverReachable: true })).toBe(true);
+    expect(isHealthy({ cliFound: true, serverReachable: true, versionOk: true })).toBe(true);
+    expect(isHealthy({ cliFound: true, serverReachable: true, versionOk: false })).toBe(false);
+  });
+
+  it('reads submitted results out of a thread projection, oldest run first', () => {
+    const projection = {
+      thread: { id: 't1' },
+      runs: [
+        { id: 'run:2', ordinal: 2, status: 'completed', output: { value: { status: 'done' }, submittedAt: '2026-11-27T10:00:00.000Z' } },
+        { id: 'run:1', ordinal: 1, status: 'completed', output: { value: null, submittedAt: '2026-11-27T09:00:00.000Z' } },
+        { id: 'run:3', ordinal: 3, status: 'completed', outputSchema: { type: 'object' } },
+        null,
+      ],
+      messages: [{ text: 'ignored' }],
+    };
+    expect(normalizeRunOutputs(projection)).toEqual([
+      { runId: 'run:1', value: null, submittedAt: '2026-11-27T09:00:00.000Z' },
+      { runId: 'run:2', value: { status: 'done' }, submittedAt: '2026-11-27T10:00:00.000Z' },
+    ]);
+    expect(normalizeRunOutputs(null)).toEqual([]);
+  });
+
+  it('reads background work and thread-wait state from thread list items', () => {
+    const t = normalizeSummary({
+      threadId: 't1',
+      pendingBackgroundTasks: [{ taskId: 'bg1', kind: 'subagent', description: ' tests ', awaited: true }, { kind: 'command' }],
+      blockedOnThreadWait: true,
+      openPullRequestCount: 2,
+    });
+    expect(t.pendingBackgroundTasks).toEqual([{ taskId: 'bg1', kind: 'subagent', description: 'tests', awaited: true }]);
+    expect(t.blockedOnThreadWait).toBe(true);
+    expect(t.openPullRequestCount).toBe(2);
+    const old = normalizeSummary({ threadId: 't2' });
+    expect(old.pendingBackgroundTasks).toBeUndefined();
+    expect(old.blockedOnThreadWait).toBeUndefined();
+  });
+});
+
 describe('T3 model catalog (server.getConfig)', () => {
   // Trimmed from a real T3 0.1.8 config.
   const config = {
@@ -203,7 +255,17 @@ describe('T3 model catalog (server.getConfig)', () => {
         status: 'ready',
         models: [
           { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true },
-          { slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+          {
+            slug: 'claude-sonnet-5-5',
+            name: 'Claude Sonnet 5.5',
+            capabilities: {
+              optionDescriptors: [
+                { id: 'effort', label: 'Reasoning', type: 'select', options: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High', isDefault: true, description: 'Slower' }] },
+                { id: 'fastMode', label: 'Fast Mode', type: 'boolean' },
+                { id: 'future', label: 'Some new kind', type: 'slider' },
+              ],
+            },
+          },
           { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isLegacy: true },
           { name: 'no slug' },
         ],
@@ -221,9 +283,26 @@ describe('T3 model catalog (server.getConfig)', () => {
     expect(catalog.defaultProvider).toBe('claudeAgent');
     expect(catalog.providers.map((p) => p.id)).toEqual(['claudeAgent', 'pi']);
     expect(catalog.providers[0]!.models).toEqual([
-      { slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', isDefault: false, hidden: false },
-      { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true, hidden: false },
-      { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isDefault: false, hidden: true },
+      {
+        slug: 'claude-sonnet-5-5',
+        name: 'Claude Sonnet 5.5',
+        isDefault: false,
+        hidden: false,
+        options: [
+          {
+            id: 'effort',
+            label: 'Reasoning',
+            type: 'select',
+            choices: [
+              { id: 'low', label: 'Low', isDefault: false },
+              { id: 'high', label: 'High', description: 'Slower', isDefault: true },
+            ],
+          },
+          { id: 'fastMode', label: 'Fast Mode', type: 'boolean', choices: [] },
+        ],
+      },
+      { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true, hidden: false, options: [] },
+      { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isDefault: false, hidden: true, options: [] },
     ]);
     expect(normalizeModelCatalog(null)).toEqual({ defaultProvider: null, providers: [] });
   });

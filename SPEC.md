@@ -80,7 +80,9 @@ Big prompt ──► Planner thread ──► Proposed tasks ──► (you edit
 ## 4. T3 Code integration surface (verified on this machine)
 
 ### 4.1 Environment facts
-- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel).
+- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel). Rechecked against `0.1.13`
+  on 2026-11-27: still compatible. What 0.1.13 added and how Yardmaster will use it is in
+  `docs/t3-cli-notes.md` and `docs/plans/t3-0.1.13-features.md`.
 - **CLI launcher:** `~/.t3/bin/t3.cmd`. It runs `T3 Code (Nightly).exe` with `ELECTRON_RUN_AS_NODE=1` and `resources\server.asar\apps\server\dist\bin.mjs`.
 - **Server runtime info:** `~/.t3/userdata/server-runtime.json` holds `{ pid, host, port: 3773, origin: "http://127.0.0.1:3773", serverVersion }`.
 - **CLI speed:** `t3 thread list --json` took **~0.67s** wall time. Polling every 2–3s is fine; polling every 200ms is not.

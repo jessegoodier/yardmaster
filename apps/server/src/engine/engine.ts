@@ -12,7 +12,7 @@ import { MarketingRefresher } from '../marketing/service.ts';
 import { ProjectRunManager } from '../project-run/manager.ts';
 import { recoverScans, SecurityRefresher } from '../security/service.ts';
 import { SettingsStore } from '../settings.ts';
-import { HealthMonitor } from '../t3/health.ts';
+import { HealthMonitor, isHealthy } from '../t3/health.ts';
 import type { T3Client } from '../t3/T3Client.ts';
 import { BackgroundWatch } from './background.ts';
 import { AppError, getTaskOrThrow, type EngineContext } from './context.ts';
@@ -53,7 +53,7 @@ export class Engine {
     const bus = new Bus();
     const settings = new SettingsStore(o.db);
     const notifier = new Notifier(o.db, bus, settings, () => o.config.publicUrl, o.desktop ?? null);
-    const health = new HealthMonitor(o.t3, bus, o.healthIntervalMs ?? 10_000, (h) => this.onHealthChange(h.cliFound && h.serverReachable));
+    const health = new HealthMonitor(o.t3, bus, o.healthIntervalMs ?? 10_000, (h) => this.onHealthChange(isHealthy(h)));
     this.ctx = {
       db: o.db,
       t3: o.t3,

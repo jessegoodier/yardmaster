@@ -26,6 +26,9 @@ import type {
   MarketingSourceKind,
   MarketingSourceStatus,
   MergeStrategy,
+  ResultKind,
+  RoleModels,
+  RunErrorKind,
   NotifyType,
   PlanAnswer,
   PlanOptions,
@@ -103,6 +106,8 @@ export const boards = sqliteTable('boards', {
   defaultModel: text('default_model'),
   plannerModel: text('planner_model'),
   reviewerModel: text('reviewer_model'),
+  /** Provider, model and model options per role, plus the fix-round escalation rule (`RoleModels`). Null: not set up yet. */
+  roleModels: text('role_models', { mode: 'json' }).$type<RoleModels>(),
   /** Tasks the AI reviewer passes with a review score below this are approved without you; null = off. */
   autoApproveBelow: integer('auto_approve_below'),
   nextTaskNumber: integer('next_task_number').notNull().default(1),
@@ -311,6 +316,12 @@ export const runs = sqliteTable(
     resultRaw: text('result_raw'),
     resultJson: text('result_json', { mode: 'json' }),
     error: text('error'),
+    /** What the error was sorted as (null while the run hasn't failed, or for runs before T3 reported errors). */
+    errorKind: text('error_kind').$type<RunErrorKind>(),
+    /** The result the run was asked to return through `t3_submit_output` (`--output-schema`); null for none. */
+    outputSchemaKind: text('output_schema_kind').$type<ResultKind>(),
+    /** The run ended without submitting its result once and was asked again. */
+    outputNudged: bool('output_nudged').notNull().default(false),
     startedAt: text('started_at').notNull(),
     finishedAt: text('finished_at'),
   },

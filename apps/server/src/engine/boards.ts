@@ -125,6 +125,7 @@ export async function createBoard(ctx: EngineContext, body: CreateBoardBody): Pr
     nextMilestoneNumber: 1,
     observedRuntimeMode: null,
     runConfig: null,
+    roleModels: null,
     createdAt: now,
     updatedAt: now,
     archivedAt: null,

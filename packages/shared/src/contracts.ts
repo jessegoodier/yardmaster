@@ -10,6 +10,7 @@ import {
   IDEA_IMPACTS,
   IDEA_KINDS,
   MERGE_STRATEGIES,
+  MODEL_ROLES,
   PRIORITIES,
   REVIEW_STRICTNESS,
   SEVERITIES,
@@ -531,3 +532,27 @@ export const TaskActionBody = z
   })
   .default({});
 export type TaskActionBody = z.infer<typeof TaskActionBody>;
+
+/** Values for a model's options (`--option id=value`), by option id. */
+export const ModelOptionValuesSchema = z.record(z.string().min(1), z.union([z.string().min(1), z.boolean()]));
+
+/** One role's provider, model and model options. Null provider/model: fall back to the board default. */
+export const RoleModelSetting = z.object({
+  provider: z.string().min(1).nullable().default(null),
+  model: z.string().min(1).nullable().default(null),
+  options: ModelOptionValuesSchema.default({}),
+});
+export type RoleModelSetting = z.infer<typeof RoleModelSetting>;
+
+/**
+ * A board's model settings per role (`boards.role_models`), plus one escalation rule: from fix round
+ * `fromFixRound` on, fix turns run with `options` merged over the fixer's.
+ */
+export const RoleModels = z.object({
+  roles: z.partialRecord(z.enum(MODEL_ROLES), RoleModelSetting).default({}),
+  escalation: z
+    .object({ fromFixRound: z.number().int().min(1), options: ModelOptionValuesSchema })
+    .nullable()
+    .default(null),
+});
+export type RoleModels = z.infer<typeof RoleModels>;

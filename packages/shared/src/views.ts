@@ -41,7 +41,25 @@ export interface HealthView {
   version?: string;
   error?: string;
   fake?: boolean;
+  /**
+   * False when the running T3 Code is older than `minVersion`: Yardmaster treats T3 as unavailable then.
+   * Missing when T3 can't be reached or its version can't be read.
+   */
+  versionOk?: boolean;
+  minVersion?: string;
   checkedAt: string;
+}
+
+/** Values for a model's options, by option id (what `t3 thread start --option id=value` takes). */
+export type ModelOptionValues = Record<string, string | boolean>;
+
+/** One option a model takes (T3's `optionDescriptors`), e.g. reasoning effort. */
+export interface T3ModelOptionView {
+  id: string;
+  label: string;
+  type: 'select' | 'boolean';
+  /** The choices of a `select` option; empty for `boolean`. */
+  choices: Array<{ id: string; label: string; description?: string; isDefault: boolean }>;
 }
 
 /** A model a T3 provider offers (from T3's server config). */
@@ -52,6 +70,8 @@ export interface T3ModelView {
   isDefault: boolean;
   /** Hidden in T3's model pickers by the user. */
   hidden: boolean;
+  /** The options the model takes, in T3's order. */
+  options: T3ModelOptionView[];
 }
 
 export interface T3ProviderView {

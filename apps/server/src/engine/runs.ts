@@ -6,7 +6,7 @@
 //   3. call T3 (start or send),
 //   4. link the thread / mark the run active, or recover (marker lookup / latestRunId check).
 // A crash between 2 and 4 leaves a `starting` run that recoverStartingRun() resolves on boot.
-import { ImplementResult, runOrdinal, type RunKind, type TaskEvent, type ThreadRole } from '@yardmaster/shared';
+import { ImplementResult, runOrdinal, type ResultKind, type RunKind, type TaskEvent, type ThreadRole } from '@yardmaster/shared';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
   boards,
@@ -60,6 +60,8 @@ export interface NewRun {
   startItemCount?: number | null;
   /** A run Yardmaster did not start, adopted already running (Insights: the agent continuing on its own). */
   adopted?: { t3RunId: string | null };
+  /** The result the run must return through `t3_submit_output`. */
+  outputSchemaKind?: ResultKind | null;
 }
 
 export function insertRun(tx: DbOrTx, r: NewRun): RunRow {
@@ -84,6 +86,9 @@ export function insertRun(tx: DbOrTx, r: NewRun): RunRow {
     resultRaw: null,
     resultJson: null,
     error: null,
+    errorKind: null,
+    outputSchemaKind: r.outputSchemaKind ?? null,
+    outputNudged: false,
     startedAt: nowIso(),
     finishedAt: null,
   };

@@ -9,12 +9,15 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import type { T3ModelCatalogView } from '@yardmaster/shared';
+import type { T3ModelCatalogView, T3ModelOptionView } from '@yardmaster/shared';
 import { execa } from 'execa';
 import { slugify } from '../util.ts';
 import {
   T3CliError,
   type BackgroundTask,
+  type ModelSelection,
+  type RunOutput,
+  type SendOptions,
   type StartThreadOptions,
   type T3Client,
   type T3Health,
@@ -22,6 +25,7 @@ import {
   type ThreadCommandResult,
   type ThreadDetail,
   type ThreadMessage,
+  type ThreadShow,
   type ThreadSummary,
 } from './T3Client.ts';
 
@@ -34,6 +38,10 @@ interface FakeThread {
   timers: NodeJS.Timeout[];
   /** Work the agent left running after its turn (setBackground). */
   background?: BackgroundTask[];
+  /** Results runs submitted through `t3_submit_output` (submitOutput), oldest first. */
+  outputs: RunOutput[];
+  /** The latest run's error, as `thread show` reports it (failRun). Cleared when a new run starts. */
+  error?: string | null;
   /** A knowledge build's first prompt (its correction is answered from it). */
   knowledgePrompt?: string;
   /** Planner threads: what the last message asked for (a correction repeats it), spec rounds so far, the goal. */
@@ -130,7 +138,7 @@ export class FakeT3Client implements T3Client {
       createdAt: now,
       updatedAt: now,
     };
-    const t: FakeThread = { detail, project: o.project, messages: [{ role: 'user', runId, text: o.message }], queue: [], timers: [] };
+    const t: FakeThread = { detail, project: o.project, messages: [{ role: 'user', runId, text: o.message }], queue: [], timers: [], outputs: [] };
     this.threads.set(id, t);
     this.noteProject(o.project);
 
@@ -148,8 +156,8 @@ export class FakeT3Client implements T3Client {
     return { threadId: id, runId, link: detail.link ?? undefined };
   }
 
-  async send(threadId: string, message: string): Promise<{ runId?: string }> {
-    this.calls.push({ op: 'send', args: { threadId, message } });
+  async send(threadId: string, message: string, o: SendOptions = {}): Promise<{ runId?: string }> {
+    this.calls.push({ op: 'send', args: { threadId, message, ...(o.outputSchemaPath ? { outputSchemaPath: o.outputSchemaPath } : {}) } });
     this.ensureHealthy();
     const t = this.get(threadId);
     const fail = this.failNextSend;
@@ -163,11 +171,24 @@ export class FakeT3Client implements T3Client {
     return { runId };
   }
 
-  async show(threadId: string, o: { messages?: number } = {}): Promise<{ thread: ThreadDetail; messages: ThreadMessage[] }> {
+  async show(threadId: string, o: { messages?: number } = {}): Promise<ThreadShow> {
     this.ensureHealthy();
     const t = this.get(threadId);
     const n = o.messages ?? 20;
-    return { thread: structuredClone(t.detail), messages: structuredClone(t.messages.slice(-n)) };
+    return { thread: structuredClone(t.detail), messages: structuredClone(t.messages.slice(-n)), error: t.error ?? null };
+  }
+
+  async runOutputs(threadId: string): Promise<RunOutput[]> {
+    this.calls.push({ op: 'runOutputs', args: threadId });
+    this.ensureHealthy();
+    return structuredClone(this.get(threadId).outputs);
+  }
+
+  async setModelSelection(threadId: string, selection: ModelSelection): Promise<void> {
+    this.calls.push({ op: 'setModelSelection', args: { threadId, ...selection } });
+    this.ensureHealthy();
+    const t = this.get(threadId);
+    Object.assign(t.detail, { providerInstanceId: selection.provider, model: selection.model });
   }
 
   async list(project: string): Promise<ThreadSummary[]> {
@@ -230,7 +251,21 @@ export class FakeT3Client implements T3Client {
 
   async modelCatalog(): Promise<T3ModelCatalogView> {
     this.ensureHealthy();
-    const model = (slug: string, name: string, isDefault = false, hidden = false) => ({ slug, name, isDefault, hidden });
+    const effort = (id: string, values: string[], def: string): T3ModelOptionView => ({
+      id,
+      label: 'Reasoning',
+      type: 'select',
+      choices: values.map((v) => ({ id: v, label: v[0]!.toUpperCase() + v.slice(1), isDefault: v === def })),
+    });
+    const claude = [effort('effort', ['low', 'medium', 'high', 'max'], 'medium'), { id: 'fastMode', label: 'Fast Mode', type: 'boolean', choices: [] } satisfies T3ModelOptionView];
+    const codex = [effort('reasoningEffort', ['low', 'medium', 'high', 'xhigh'], 'low')];
+    const model = (slug: string, name: string, isDefault = false, hidden = false) => ({
+      slug,
+      name,
+      isDefault,
+      hidden,
+      options: slug.startsWith('claude-haiku') ? [] : slug.startsWith('claude') ? claude : codex,
+    });
     return {
       defaultProvider: 'claudeAgent',
       providers: [
@@ -294,7 +329,7 @@ export class FakeT3Client implements T3Client {
         { role: 'assistant', runId, text: 'Looking at the code first.' },
         { role: 'assistant', runId, text: item.reply },
       ];
-      this.threads.set(id, { detail, project, messages, queue: [], timers: [] });
+      this.threads.set(id, { detail, project, messages, queue: [], timers: [], outputs: [] });
       return id;
     });
   }
@@ -333,6 +368,24 @@ export class FakeT3Client implements T3Client {
     const t = this.get(threadId);
     t.messages.push({ role: 'assistant', runId: t.detail.latestRunId, text });
     Object.assign(t.detail, { status, activeRunId: null, pendingRequestCount: 0, updatedAt: this.tick(), itemCount: t.detail.itemCount + 3 });
+    const next = t.queue.shift();
+    if (next !== undefined) this.beginRun(t, next);
+  }
+
+  /** Stores a result for the thread's latest run, as if the agent called `t3_submit_output`. */
+  submitOutput(threadId: string, value: unknown, runId?: string): void {
+    const t = this.get(threadId);
+    const id = runId ?? t.detail.latestRunId;
+    if (!id) throw new Error(`fake thread ${threadId} has no run to submit output for`);
+    t.outputs = t.outputs.filter((o) => o.runId !== id);
+    t.outputs.push({ runId: id, value: structuredClone(value), submittedAt: this.tick() });
+  }
+
+  /** Ends the current run without completing it, with the error `thread show` reports. */
+  failRun(threadId: string, error: string, status = 'failed'): void {
+    const t = this.get(threadId);
+    t.error = error;
+    Object.assign(t.detail, { status, activeRunId: null, pendingRequestCount: 0, updatedAt: this.tick(), itemCount: t.detail.itemCount + 2 });
     const next = t.queue.shift();
     if (next !== undefined) this.beginRun(t, next);
   }
@@ -383,6 +436,7 @@ export class FakeT3Client implements T3Client {
     const ordinal = (t.detail.runCount ?? 0) + 1;
     const runId = `run:thread:${t.detail.threadId}:ordinal:${ordinal}`;
     t.messages.push({ role: 'user', runId, text: message });
+    t.error = null;
     Object.assign(t.detail, {
       status: 'running',
       latestRunId: runId,

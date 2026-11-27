@@ -112,6 +112,31 @@ worktree of a thread settled for N days, if the user set that up in T3 (it check
 - `thread list --json` now also has `parentThreadId`, `settled`, `settledAt`, `createdBy`, `creationSource`, and
   seems to leave out one or two threads the snapshot counts.
 
+## T3 Code 0.1.13 (checked 2026-11-27, macOS, desktop Beta channel)
+
+Compared the `t3code` source between the commit Yardmaster was built against (`5f69cac5c9`, 2026-11-13) and
+`v0.1.13`, then ran the read-only calls against a live 0.1.13 server. Nothing Yardmaster uses changed
+incompatibly.
+
+- **Launching on macOS:** `~/.t3/bin/t3` is a shell script (`T3CODE_HOME`, `ELECTRON_RUN_AS_NODE=1`, then
+  `exec "<app>/Contents/MacOS/T3 Code (Beta)" "<app>/Contents/Resources/app.asar/apps/server/dist/bin.mjs"`),
+  symlinked from `~/.local/bin/t3`. `server-runtime.json` is still `~/.t3/userdata/server-runtime.json`.
+- **CLI:** same flags and outputs for `thread start|send|show|list`, `project add`, `auth session
+  issue|revoke`. Error texts unchanged. Thread statuses unchanged.
+- **Added to `thread list`/`show`:** `pendingBackgroundTasks`, `blockedOnThreadWait`, `pinned`,
+  `openPullRequestCount`, `delegatedFrom`. `show --json` now prints `{ thread, messages, error }`, where
+  `error` is the latest run's error text when it didn't complete. Messages T3 writes itself have the role
+  `system` (before: `user`).
+- **New flags:** `thread start|send --output-schema <file>` (the agent returns JSON through `t3_submit_output`,
+  stored as `runs[].output` and printed only with `--wait --json`), `thread start --option id=value`
+  (needs `--provider` and `--model`) and `--generate-title`. `project add --track <folder>` for multi-folder
+  projects.
+- **WebSocket:** protocol still `2`. `server.getConfig`, `orchestration.subscribeShell` and
+  `orchestration.dispatchCommand` (`thread.settle`) keep their scopes and shapes. Models now carry
+  `capabilities.optionDescriptors`. `orchestration.getThreadProjection` (`orchestration:read`) returns
+  `runs[]` with `output`. `thread.model-selection.set` changes a thread's model and options.
+- Plans for using these: [`plans/t3-0.1.13-features.md`](plans/t3-0.1.13-features.md).
+
 ## Side effects of the spike
 
 - Project `yardmaster-spike-repo` (scratch repo in the session scratchpad) was added to T3 with two finished

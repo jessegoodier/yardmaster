@@ -1,11 +1,19 @@
-// T3 Code's WebSocket RPC (`/ws`, the API its own web app uses), for what the CLI cannot do:
-// settle threads, read the provider/model list and list projects. Not a public contract (see
-// docs/t3-cli-notes.md), so keep this small.
+// T3 Code's WebSocket RPC (`/ws`, the API its own web app uses), for what the CLI cannot do: settle
+// threads, read the provider/model list, list projects, read run results and change a thread's model.
+// Not a public contract (see docs/t3-cli-notes.md), so keep this small.
 import { randomUUID } from 'node:crypto';
 
 /** `/ws` answers 426 to clients without this protocol version. */
 const ORCHESTRATION_PROTOCOL = '2';
 const NOT_FOUND_RE = /no orchestration projection exists|not found/i;
+
+/**
+ * The connection failed (refused, closed, rejected at the upgrade). An expired or revoked token fails
+ * this way too, so a caller holding a reused token can retry once with a new one.
+ */
+export class T3WsConnectionError extends Error {
+  override readonly name = 'T3WsConnectionError';
+}
 
 export interface ThreadCommandResult {
   threadId: string;
@@ -56,8 +64,8 @@ async function rpc(o: { origin: string; token: string; requests: RpcRequest[]; t
         }
         if (pending.size === 0) done();
       });
-      ws.addEventListener('error', () => done(new Error(`could not connect to T3 Code at ${url.origin}/ws`)));
-      ws.addEventListener('close', (e) => done(new Error(`T3 Code closed the connection (${e.code}${e.reason ? `: ${e.reason}` : ''})`)));
+      ws.addEventListener('error', () => done(new T3WsConnectionError(`could not connect to T3 Code at ${url.origin}/ws`)));
+      ws.addEventListener('close', (e) => done(new T3WsConnectionError(`T3 Code closed the connection (${e.code}${e.reason ? `: ${e.reason}` : ''})`)));
     });
   } finally {
     ws.close();
@@ -86,6 +94,49 @@ export async function dispatchThreadCommands(o: {
     const error = exitError(exits[i]);
     return error === null ? { threadId, ok: true, notFound: false } : { threadId, ok: false, notFound: NOT_FOUND_RE.test(error), error };
   });
+}
+
+/** A thread's model selection as T3's `thread.model-selection.set` takes it. */
+export interface WsModelSelection {
+  instanceId: string;
+  model: string;
+  options?: Array<{ id: string; value: string | boolean }>;
+}
+
+/**
+ * Sets the provider, model and model options a thread's next turns use (`thread.model-selection.set`,
+ * needs `orchestration:operate`). Throws when T3 refuses it.
+ */
+export async function setThreadModelSelection(o: {
+  origin: string;
+  token: string;
+  threadId: string;
+  modelSelection: WsModelSelection;
+  timeoutMs?: number;
+}): Promise<void> {
+  const [exit] = await rpc({
+    ...o,
+    requests: [
+      {
+        tag: 'orchestration.dispatchCommand',
+        payload: { type: 'thread.model-selection.set', commandId: randomUUID(), threadId: o.threadId, modelSelection: o.modelSelection },
+      },
+    ],
+  });
+  const error = exitError(exit);
+  if (error !== null) throw new Error(`T3 thread.model-selection.set failed: ${error}`);
+}
+
+/**
+ * A thread's runs out of `orchestration.getThreadProjection` (needs `orchestration:read`). The projection
+ * also carries the thread's messages and turn items; only `runs` is kept.
+ */
+export async function getThreadRuns(o: { origin: string; token: string; threadId: string; timeoutMs?: number }): Promise<{ runs: unknown[] }> {
+  const [exit] = await rpc({ ...o, requests: [{ tag: 'orchestration.getThreadProjection', payload: { threadId: o.threadId } }] });
+  const error = exitError(exit);
+  if (error !== null) throw new Error(`T3 orchestration.getThreadProjection failed: ${error}`);
+  const runs = ((exit as { value?: { runs?: unknown } }).value ?? {}).runs;
+  return { runs: Array.isArray(runs) ? runs : [] };
 }
 
 /** `server.getConfig` (needs `orchestration:read`): providers, their models, and T3's settings. */
@@ -134,8 +185,8 @@ export async function getShellSnapshot(o: { origin: string; token: string; timeo
           }
         }
       });
-      ws.addEventListener('error', () => done(new Error(`could not connect to T3 Code at ${url.origin}/ws`)));
-      ws.addEventListener('close', (e) => done(new Error(`T3 Code closed the connection (${e.code}${e.reason ? `: ${e.reason}` : ''})`)));
+      ws.addEventListener('error', () => done(new T3WsConnectionError(`could not connect to T3 Code at ${url.origin}/ws`)));
+      ws.addEventListener('close', (e) => done(new T3WsConnectionError(`T3 Code closed the connection (${e.code}${e.reason ? `: ${e.reason}` : ''})`)));
     });
   } finally {
     ws.close();
