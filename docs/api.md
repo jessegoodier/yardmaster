@@ -191,7 +191,7 @@ threadsRead, threadLink, summary, nextSteps, text, error, createdAt, finishedAt 
 `board` event. While `gathering`, Yardmaster reads the project's threads (`thread list`, then `thread show
 --messages 30` for up to 25 of them, 4 at a time); an import left `gathering` by a restart starts over at boot. Then
 one read-only T3 thread on the root checkout runs `prompts/import.md` (the digest, the current brief and open
-tasks on a re-import) with the planner model; runs have `kind: 'import'`. The result block is `{ summary, about,
+tasks on a re-import) with the planner model; runs have `kind: 'import'`. The result is `{ summary, about,
 state, nextSteps }`; an unusable one gets one correction (`prompts/import-correction.md`), then the import fails.
 On success the brief gets a `## Project context (from T3 Code history, <date>)` section: in place of the previous
 import's section when the brief still holds it unchanged, else first.
@@ -202,9 +202,9 @@ The agent proposes ideas of one category (`code_improvements`, `ui_ux`, `documen
 `performance`, `code_quality`) for the board's project. Each generation (`IdeaBatchView`) is one T3 thread on the
 root checkout, started with `prompts/ideas.md` (read-only rules, the category's focus, the board brief, milestones,
 open tasks, and the category's earlier ideas so they aren't repeated) and the planner model. Runs have
-`kind: 'ideas'`. The agent ends with a `yardmaster-result` block, `{ summary, ideas: [{ title, description, details,
+`kind: 'ideas'`. The agent submits its result with `t3_submit_output`, `{ summary, ideas: [{ title, description, details,
 acceptanceCriteria, touches, impact: high|medium|low, difficulty: easy|medium|hard }] }` (at most 12, none is
-fine). An unusable block gets one correction message (`prompts/ideas-correction.md`), then the generation fails.
+fine). An unusable result gets one correction message (`prompts/ideas-correction.md`), then the generation fails.
 Exact repeats of the category's earlier titles are dropped.
 
 | Method | Path | Body | Returns |
@@ -226,7 +226,7 @@ The Marketing view has two halves: metrics read from connected sources, and mark
 `analytics`), generated with the same endpoints as Ideas (`POST /api/boards/:id/ideas { category }`) but from
 `prompts/marketing.md`, which adds the board's `marketingBrief` (set with `PATCH /api/boards/:id`) and a summary of
 its metrics. Each task has a `kind`: `build` (a code change: `POST /api/ideas/:id/add` puts it in the Backlog) or
-`do` (done outside the code, usually with copy in `draft`). The result block is `{ summary, suggestedBrief, ideas:
+`do` (done outside the code, usually with copy in `draft`). The result is `{ summary, suggestedBrief, ideas:
 [{ kind, title, description, details, draft, acceptanceCriteria, touches, impact, difficulty }] }`; when the board
 has no brief the agent writes one into `suggestedBrief` (shown on the batch, for the user to keep).
 
@@ -256,7 +256,7 @@ the first value once it is a day old) and one point per UTC day for the last 90 
 
 Audits are agent runs (kind and thread role `security`, read-only on the root checkout, the board's planner
 model unless `model` is given), one at a time per board, from `prompts/security-audit.md`; an unusable result
-gets one correction (`security-audit-correction.md`). The result block is `{ summary, attackSurface, coverage:
+gets one correction (`security-audit-correction.md`). The result is `{ summary, attackSurface, coverage:
 [{ area, status: ok|issues|not_applicable|not_checked, note }], findings: [{ title, severity:
 critical|high|medium|low|info, category, file, line, description, details, recommendation, cwe, confidence,
 acceptanceCriteria, touches }], resolved: ["S-3"] }`. The prompt lists the open audit findings to re-check
@@ -303,7 +303,7 @@ under `.yardmaster/context` don't count as a dirty root checkout for a local mer
 Builds are agent runs (kind and thread role `knowledge`, read-only on the root checkout, the board's planner model),
 one at a time per board, from `prompts/knowledge.md`; an unusable result gets one correction
 (`knowledge-correction.md`). A build reads up to 12 pending files or 6 MB (at least one file), oldest first; when
-it finishes, the next batch starts while files are pending. The result block is `{ summary, digest, files: [{ file,
+it finishes, the next batch starts while files are pending. The result is `{ summary, digest, files: [{ file,
 summary, skipped? }], nodes: [{ key, name, type, summary, aliases, sources: [{ file, where, quote }], code }],
 edges: [{ from, to, relation, file? }] }` (lenient: unknown types map to the nearest one, keys are slugged, long
 text is cut). Yardmaster takes out what the build's files said before (or, for `fresh`, starts from an empty graph),

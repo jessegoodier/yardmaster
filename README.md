@@ -213,7 +213,8 @@ docs/           api.md (REST/SSE contract), t3-cli-notes.md (verified CLI behavi
 ```
 
 Key rules: only `transition()` (apps/server/src/engine/transitions.ts) changes a task's stage, every change writes an
-`events` row, and agents only report through a fenced ```` ```yardmaster-result ```` JSON block.
+`events` row, and agents only report through a structured result they submit with T3's `t3_submit_output` (each
+run is started with `--output-schema`; needs T3 Code 0.1.13 or newer).
 
 ## Scripts
 
