@@ -1,5 +1,6 @@
 // M0 spike (spec §4.5, §19): exercises the real t3 CLI end to end and records what it returns.
-// Usage: pnpm --filter @yardmaster/server spike <scratch-repo-dir> [out.json]
+// Usage: pnpm --filter @yardmaster/server spike [scratch-repo-dir] [out.json]. Relative paths resolve from
+// apps/server. With no dir it uses a scratch repo in the temp folder; a dir that is not a git repo is created.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,8 +67,15 @@ async function main() {
   const schemas = new OutputSchemaFiles(path.join(os.tmpdir(), 'yardmaster-spike-schemas'));
   const implementSchema = schemas.path('implement');
   const catalog = await client.modelCatalog();
-  const provider = catalog.providers.find((p) => p.id === catalog.defaultProvider) ?? catalog.providers[0];
-  const model = provider?.models.find((m) => m.isDefault) ?? provider?.models[0];
+  // A model with a reasoning-effort option, so `--option` and the escalation in 2b are exercised
+  // (T3's default model may have none, e.g. Kiro's `default`). T3's default provider and models first.
+  const hasEffort = (m: (typeof catalog.providers)[number]['models'][number]) =>
+    m.options.some((o) => o.type === 'select' && /effort|reasoning/i.test(o.id) && ['low', 'high'].every((c) => o.choices.some((x) => x.id === c)));
+  const providers = [...catalog.providers].sort((a, b) => Number(b.id === catalog.defaultProvider) - Number(a.id === catalog.defaultProvider));
+  const candidates = providers.flatMap((p) => [...p.models].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((m) => ({ p, m })));
+  const picked = candidates.find(({ m }) => !m.hidden && hasEffort(m)) ?? candidates[0];
+  const provider = picked?.p;
+  const model = picked?.m;
   const effort = model?.options.find((o) => o.type === 'select' && /effort|reasoning/i.test(o.id));
   const low = effort?.choices.find((c) => c.id === 'low') ?? effort?.choices[0];
   report.selection = { provider: provider?.id, model: model?.slug, option: effort && low ? { [effort.id]: low.id } : null };
@@ -107,6 +115,8 @@ async function main() {
     report.send3 = await client.send(threadId, 'Third check. Do not edit files. Your summary is "effort ok".', { outputSchemaPath: implementSchema });
     const run2b = await waitFinished(threadId, 'run2b', run2.thread.latestRunId);
     report.run2b = { seen: run2b.seen, thread: run2b.thread };
+  } else {
+    console.log('2b skipped: no enabled model has a reasoning-effort option');
   }
 
   // 2c) how big the projection is that results are read from, and how long it takes
@@ -115,8 +125,11 @@ async function main() {
     const runtime = JSON.parse(fs.readFileSync(path.join(t3Home, 'userdata', 'server-runtime.json'), 'utf8')) as { origin: string };
     const t0 = Date.now();
     const { runs } = await getThreadRuns({ origin: runtime.origin, token: issued.token, threadId });
-    report.projection = { ms: Date.now() - t0, runs: runs.length, lastRun: runs.at(-1) };
-    console.log('projection:', { ms: Date.now() - t0, runs: runs.length });
+    const ms = Date.now() - t0;
+    // Each run's model and options as T3 ran it: after 2b, the last run should carry the higher effort.
+    const selections = (runs as Array<{ ordinal?: number; modelSelection?: unknown }>).map((r) => ({ ordinal: r.ordinal, modelSelection: r.modelSelection }));
+    report.projection = { ms, bytes: JSON.stringify(runs).length, runs: runs.length, selections, lastRun: runs.at(-1) };
+    console.log('projection:', { ms, runs: runs.length }, JSON.stringify(selections));
   } finally {
     await client.execRaw(['auth', 'session', 'revoke', issued.sessionId]).catch(() => undefined);
   }
