@@ -1,0 +1,63 @@
+apps/server/src/engine/context.ts
+  s_399d6c1f74376f::t_11d76affd8df3a 32-33,71
+apps/server/src/engine/reconciler.ts
+  s_399d6c1f74376f::t_8434cfb088a756 323,367,376
+  s_399d6c1f74376f::t_b1acfc6df214a8 269,561,883-891,893
+  s_399d6c1f74376f::t_45e5ef4d4160d6 10,13,17,21,23,54-59,202,208,212,214,226,239,243,251-252,283,321-322,324-325,362-366,368-374,377-388,438,441,450-452,456-457,526-560
+  s_399d6c1f74376f::t_9d8897242396be 375,562
+apps/server/src/db/views.ts
+  s_399d6c1f74376f::t_b1acfc6df214a8 29
+  s_399d6c1f74376f::t_11d76affd8df3a 78-79,144-160,196,244-245,295
+apps/web/src/components/tasks/TaskChips.tsx
+  s_399d6c1f74376f::t_7f9e2dbcc7a660 33-37
+apps/server/src/engine/background.ts
+  s_399d6c1f74376f::t_8ce0bc3bffb9c5 49-52
+  s_399d6c1f74376f::t_e93a557994be6a 30-32,44-48,63-64,82-92,94
+apps/server/src/engine/engine.ts
+  s_399d6c1f74376f::t_11d76affd8df3a 69
+apps/server/test/failures.test.ts
+  s_399d6c1f74376f::t_06f3aa4e00731d 1-236,238-251
+  s_399d6c1f74376f::t_25a921698343c0 237
+apps/server/test/background.test.ts
+  s_399d6c1f74376f::t_b7b020cecdb29c 42-43,48,86-102,105,115
+apps/web/src/components/tasks/StatusLine.tsx
+  s_399d6c1f74376f::t_7f9e2dbcc7a660 4,80,294-299
+apps/web/src/lib/stage.ts
+  s_399d6c1f74376f::t_7f9e2dbcc7a660 7,89-96
+  s_399d6c1f74376f::t_7fd1fbad8287dc 97
+apps/server/src/engine/failures.ts
+  s_399d6c1f74376f::t_e630c87454172f 12-13
+  s_399d6c1f74376f::t_d5fff123e654da 1-11,14-42
+apps/web/src/components/drawer/ActivityTab.tsx
+  s_399d6c1f74376f::t_7f9e2dbcc7a660 8,107-109
+packages/shared/src/shared.test.ts
+  s_399d6c1f74376f::t_84027bc2a61793 228
+apps/web/src/lib/events.ts
+  s_399d6c1f74376f::t_7f9e2dbcc7a660 66
+  s_399d6c1f74376f::t_0c49b44d34af73 67
+apps/server/src/t3/FakeT3Client.ts
+  s_399d6c1f74376f::t_c2e48255509f4b 92-93,180-186,213,410-414,420-422
+  s_399d6c1f74376f::t_e93a557994be6a 402,404
+  s_399d6c1f74376f::t_419b0703ea23ce 415-419
+packages/shared/src/views.ts
+  s_399d6c1f74376f::t_11d76affd8df3a 25
+  s_399d6c1f74376f::t_a7bc0f795297b8 263-266,411-412
+docs/plans/t3-0.1.13-features.md
+  s_399d6c1f74376f::t_b2e028b25d8922 124-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b396b1d00d2041c163b4dd251b66fafcb09f1694",
+  "prompts": {},
+  "sessions": {
+    "s_399d6c1f74376f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35f563ea-d0c7-4589-980d-33c3cdba5283",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
