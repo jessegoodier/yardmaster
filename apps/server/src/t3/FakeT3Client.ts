@@ -89,6 +89,8 @@ export class FakeT3Client implements T3Client {
   failNextSend: null | { afterSend: boolean } = null;
   /** Test hook: make the next backgroundWork() fail like a dropped `/ws` connection. */
   failNextBackground = false;
+  /** Test hook: leave `pendingBackgroundTasks` out of list/show, like a T3 that does not report it. */
+  omitBackgroundTasks = false;
   calls: Array<{ op: string; args: unknown }> = [];
   private seq = 0;
 
@@ -175,7 +177,13 @@ export class FakeT3Client implements T3Client {
     this.ensureHealthy();
     const t = this.get(threadId);
     const n = o.messages ?? 20;
-    return { thread: structuredClone(t.detail), messages: structuredClone(t.messages.slice(-n)), error: t.error ?? null };
+    return { thread: this.exposed(t.detail), messages: structuredClone(t.messages.slice(-n)), error: t.error ?? null };
+  }
+
+  private exposed<T extends ThreadSummary>(d: T): T {
+    const out = structuredClone(d);
+    if (this.omitBackgroundTasks) delete out.pendingBackgroundTasks;
+    return out;
   }
 
   async runOutputs(threadId: string): Promise<RunOutput[]> {
@@ -202,7 +210,7 @@ export class FakeT3Client implements T3Client {
       .map((t) => {
         const { activeRunId, branch, worktreePath, pendingRequestCount, archived, runCount, ...summary } = t.detail;
         void activeRunId, branch, worktreePath, pendingRequestCount, archived, runCount;
-        return structuredClone(summary);
+        return this.exposed(summary);
       })
       .reverse();
   }
@@ -391,15 +399,27 @@ export class FakeT3Client implements T3Client {
   }
 
   /** Adds an assistant message to the current run without ending it (an agent's progress message). */
-  say(threadId: string, text: string): void {
+  say(threadId: string, text: string, role = 'assistant'): void {
     const t = this.get(threadId);
-    t.messages.push({ role: 'assistant', runId: t.detail.latestRunId, text });
+    t.messages.push({ role, runId: t.detail.latestRunId, text });
     Object.assign(t.detail, { updatedAt: this.tick(), itemCount: t.detail.itemCount + 1 });
   }
 
   /** Sets the work the agent left running after its turn (none clears it). */
   setBackground(threadId: string, tasks: Array<Partial<BackgroundTask> & { description: string }> = []): void {
-    this.get(threadId).background = tasks.map((x, i) => ({ taskId: `bg${i + 1}`, kind: 'command', awaited: true, ...x }));
+    const t = this.get(threadId);
+    t.background = tasks.map((x, i) => ({ taskId: `bg${i + 1}`, kind: 'command', awaited: true, ...x }));
+    t.detail.pendingBackgroundTasks = structuredClone(t.background);
+  }
+
+  /** Linked pull requests T3 reports as still open. */
+  setOpenPullRequests(threadId: string, count: number): void {
+    this.get(threadId).detail.openPullRequestCount = count;
+  }
+
+  /** The agent's running turn waits on another thread (a sub-agent it delegated to). */
+  setBlockedOnThreadWait(threadId: string, blocked = true): void {
+    this.get(threadId).detail.blockedOnThreadWait = blocked;
   }
 
   /** Starts a run with no user message: the agent going on by itself (its background work came back). */

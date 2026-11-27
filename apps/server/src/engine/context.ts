@@ -29,6 +29,8 @@ export interface EngineContext {
   fetch: typeof fetch;
   /** Runs whose ended turn waits on background work (filled by the reconciler). */
   background: BackgroundWatch;
+  /** Open linked pull requests per task as T3 last reported them (more than one is worth a note on the card). */
+  openPullRequests: Map<string, number>;
 }
 
 export class AppError extends Error {
@@ -66,6 +68,7 @@ export function viewCtx(ctx: EngineContext) {
   return {
     staleAfterMinutes: ctx.settings.get().staleAfterMinutes,
     backgroundOf: (runId: string) => ctx.background.workOf(runId).map(backgroundLabel),
+    openPullRequestsOf: (taskId: string) => ctx.openPullRequests.get(taskId) ?? 0,
   };
 }
 

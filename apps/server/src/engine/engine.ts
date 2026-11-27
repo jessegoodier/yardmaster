@@ -66,6 +66,7 @@ export class Engine {
       kick: () => this.kick(),
       fetch: o.fetch ?? globalThis.fetch,
       background: new BackgroundWatch(o.t3),
+      openPullRequests: new Map(),
     };
     this.scheduler = new Scheduler(this.ctx);
     this.reconciler = new Reconciler(this.ctx, () => this.scheduler.run());

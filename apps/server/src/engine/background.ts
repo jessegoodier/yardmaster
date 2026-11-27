@@ -27,7 +27,9 @@ const recheckAfter = (h: Hold) => (h.endedAt === null ? BACKGROUND_RECHECK_MS : 
 export class BackgroundWatch {
   /** Open runs whose finished turn waits on background work, by run id. */
   private readonly holds = new Map<string, Hold>();
-  /** One read of T3 per reconcile pass, shared by every run that needs it. */
+  /** Open runs whose running turn waits on another thread (a sub-agent it delegated to). */
+  private readonly blocked = new Set<string>();
+  /** Only for a T3 that does not list the work with its threads: one read per reconcile pass. */
   private lookup: Promise<Map<string, BackgroundTask[]>> | null = null;
 
   constructor(
@@ -39,6 +41,15 @@ export class BackgroundWatch {
   newPass(openRunIds: ReadonlySet<string>): void {
     this.lookup = null;
     for (const id of this.holds.keys()) if (!openRunIds.has(id)) this.holds.delete(id);
+    for (const id of this.blocked) if (!openRunIds.has(id)) this.blocked.delete(id);
+  }
+
+  /** Records whether the run's running turn waits on a sub-agent. True when that changed. */
+  setBlocked(runId: string, blocked: boolean): boolean {
+    if (blocked === this.blocked.has(runId)) return false;
+    if (blocked) this.blocked.add(runId);
+    else this.blocked.delete(runId);
+    return true;
   }
 
   /** A waiting run whose thread should be read again although it shows no change. */
@@ -49,7 +60,8 @@ export class BackgroundWatch {
 
   /** What the run waits on (empty when it is not waiting). */
   workOf(runId: string): BackgroundTask[] {
-    return this.holds.get(runId)?.work ?? [];
+    const work = this.holds.get(runId)?.work ?? [];
+    return this.blocked.has(runId) ? [...work, { taskId: 'thread-wait', kind: 'subagent', description: null, awaited: true }] : work;
   }
 
   /** The thread is busy again: the run no longer waits. True when it was waiting. */
@@ -67,16 +79,19 @@ export class BackgroundWatch {
     const now = this.now();
     const prev = this.holds.get(run.id);
     if (prev && prev.key === key && now - prev.checkedAt < recheckAfter(prev)) return { work: prev.work, changed: false };
-    let all: Map<string, BackgroundTask[]>;
-    try {
-      all = await (this.lookup ??= this.t3.backgroundWork());
-    } catch (err) {
-      log.warn({ runId: run.id, err: errorMessage(err) }, 'could not read background work');
-      if (!prev) return { work: [], changed: false };
-      prev.checkedAt = now;
-      return { work: prev.work, changed: false };
+    // `thread show` lists the work with the thread, so no extra T3 call is needed on 0.1.13+.
+    let pending = thread.pendingBackgroundTasks;
+    if (!pending) {
+      try {
+        pending = (await (this.lookup ??= this.t3.backgroundWork())).get(thread.threadId) ?? [];
+      } catch (err) {
+        log.warn({ runId: run.id, err: errorMessage(err) }, 'could not read background work');
+        if (!prev) return { work: [], changed: false };
+        prev.checkedAt = now;
+        return { work: prev.work, changed: false };
+      }
     }
-    const work = holdingWork(all.get(thread.threadId) ?? []);
+    const work = holdingWork(pending);
     if (!work.length && prev?.key === key && (prev.endedAt === null || now - prev.endedAt < BACKGROUND_GRACE_MS)) {
       // Done, but T3 starts the agent's next turn a moment after it stops listing the work.
       prev.endedAt ??= now;
