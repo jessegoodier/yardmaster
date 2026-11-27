@@ -69,6 +69,8 @@ export interface RunLaunch {
   title: string;
   provider?: string | null;
   model?: string | null;
+  /** The role's model options, as saved; launchRun drops what the model doesn't offer before starting. */
+  options?: Record<string, string | boolean>;
   worktree?: { baseRef: string; branch: string };
 }
 

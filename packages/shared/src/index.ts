@@ -13,3 +13,4 @@ export * from './marketing.ts';
 export * from './security.ts';
 export * from './knowledge.ts';
 export * from './t3Version.ts';
+export * from './roleModels.ts';

@@ -35,7 +35,10 @@ import { emitKnowledgeBuild, emitKnowledgeChanged, knowledgeFor } from '../knowl
 import { addEvent, AppError, emitBoard, emitIdeaBatch, emitInsightChat, emitInsightMessage, emitPlan, emitTask, type DbOrTx, type EngineContext } from './context.ts';
 import { chosenDesign, designDir, nextDesignRound } from './designs.ts';
 import { screenshotDir } from './screenshots.ts';
+import { applyThreadModel, launchOptions, modelFor } from './models.ts';
 import { transition, type TaskPatch } from './transitions.ts';
+
+export { modelFor };
 
 const log = childLog('runs');
 
@@ -114,7 +117,8 @@ export async function launchRun(ctx: EngineContext, runId: string): Promise<void
     if (run.status !== 'starting') return;
     if (run.launch && !run.threadId) {
       try {
-        const res = await ctx.t3.startThread({ ...run.launch, message: run.promptText });
+        const options = await launchOptions(ctx, run, run.launch);
+        const res = await ctx.t3.startThread({ ...run.launch, options, message: run.promptText });
         await linkThread(ctx, run, res.threadId, res.runId ?? null, res.link ?? null);
       } catch (err) {
         log.warn({ runId, err: errorMessage(err) }, 'thread start failed; looking for the marker');
@@ -123,6 +127,7 @@ export async function launchRun(ctx: EngineContext, runId: string): Promise<void
       }
     } else if (run.threadId) {
       try {
+        await applyThreadModel(ctx, run);
         const res = await ctx.t3.send(run.threadId, run.promptText);
         markActive(ctx, run, res.runId ?? null);
       } catch (err) {
@@ -467,17 +472,6 @@ export function threadMissing(ctx: EngineContext, run: RunRow) {
 // Prompt building
 // ---------------------------------------------------------------------------
 
-export function modelFor(board: BoardRow, task: TaskRow | null, role: ThreadRole, plannerModel?: string | null) {
-  // Insights, Ideas, imports, security audits and knowledge builds read the codebase the way the planner does.
-  if (role === 'plan' || role === 'insight' || role === 'ideas' || role === 'import' || role === 'security' || role === 'knowledge') {
-    return { provider: board.defaultProvider, model: plannerModel || board.plannerModel || board.defaultModel };
-  }
-  if (role === 'review') return { provider: board.defaultProvider, model: board.reviewerModel || board.defaultModel };
-  const provider = task?.providerOverride || board.defaultProvider;
-  // The board's model belongs to the board's provider: a task moved to another one runs that provider's default.
-  return { provider, model: task?.modelOverride || (provider === board.defaultProvider ? board.defaultModel : null) };
-}
-
 function depsForPrompt(ctx: EngineContext, task: TaskRow) {
   const rows = ctx.db
     .select({ num: tasks.number, title: tasks.title, summary: tasks.lastSummary })
@@ -564,7 +558,7 @@ export async function startTaskThread(
   const task = { ...task0, attempt };
   const branch = taskBranchName(board.slug, task.number, task.title, attempt);
   const promptText = implementPrompt(ctx, board, task, branch);
-  const { provider, model } = modelFor(board, task, 'task');
+  const { provider, model, options } = modelFor(board, task, 'task');
   let runId = '';
   const r = transition(ctx, taskId, { type: eventType }, {
     actor,
@@ -604,6 +598,7 @@ export async function startTaskThread(
           title: taskTitle(board, task),
           provider,
           model,
+          options,
           worktree: { baseRef: board.baseBranch, branch },
         },
       }).id;
@@ -707,7 +702,7 @@ export function reviewRunFor(ctx: EngineContext, board: BoardRow, task: TaskRow)
     securityReview: board.securityReview ? { brief: board.securityBrief.trim() } : null,
     knowledge: knowledgeFor(ctx, board, taskFocus(task), 'task'),
   });
-  const { provider, model } = modelFor(board, task, 'review');
+  const { provider, model, options } = modelFor(board, task, 'review');
   return {
     boardId: board.id,
     taskId: task.id,
@@ -716,7 +711,7 @@ export function reviewRunFor(ctx: EngineContext, board: BoardRow, task: TaskRow)
     round,
     promptText,
     marker: reviewMarker(board.short, task.number, round),
-    launch: { project: board.projectPath, title: reviewTitle(board, task, round), provider, model },
+    launch: { project: board.projectPath, title: reviewTitle(board, task, round), provider, model, options },
   };
 }
 

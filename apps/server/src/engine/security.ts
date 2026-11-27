@@ -162,7 +162,7 @@ export async function startAudit(ctx: EngineContext, boardId: string, body: Star
     }
     if (baseSha === headSha) throw new AppError('ILLEGAL_TRANSITION', `Nothing was committed since audit #${last.number}.`, 409);
   }
-  const { provider, model } = modelFor(board, null, 'security', body.model ?? null);
+  const { provider, model, options } = modelFor(board, null, 'security', { model: body.model });
   const spec = { boardId, scope: body.scope, focus: body.focus, paths: body.scope === 'paths' ? body.paths : [], instructions: body.instructions, baseSha, headSha };
   const promptText = auditPrompt(ctx, spec);
   const now = nowIso();
@@ -177,7 +177,7 @@ export async function startAudit(ctx: EngineContext, boardId: string, body: Star
       threadRole: 'security',
       promptText,
       marker,
-      launch: { project: board.projectPath, title: `Security audit #${number}: ${SCOPE_LABELS[body.scope]} ${marker}`, provider, model },
+      launch: { project: board.projectPath, title: `Security audit #${number}: ${SCOPE_LABELS[body.scope]} ${marker}`, provider, model, options },
     }).id;
     audit = {
       id: newId(),

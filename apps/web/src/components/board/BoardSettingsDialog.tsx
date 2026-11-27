@@ -1,4 +1,4 @@
-import type { BoardSettings, BoardView, PatchBoardBody } from '@yardmaster/shared';
+import type { BoardSettings, BoardView, PatchBoardBody, RoleModels } from '@yardmaster/shared';
 import { Archive, BookOpenText, Download, History, ShieldExclamationPoint } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -102,6 +102,7 @@ function BoardSettingsForm({ board, onDone, onViewContext }: { board: BoardView;
     }
   }, [board.brief]);
   const [settings, setSettings] = useState<BoardSettings>(() => boardSettingsOf(board));
+  const [roleModels, setRoleModels] = useState<RoleModels>(board.roleModels);
 
   const branches = useMemo(() => {
     const list = check.data?.branches ?? [];
@@ -117,8 +118,9 @@ function BoardSettingsForm({ board, onDone, onViewContext }: { board: BoardView;
     for (const k of Object.keys(settings) as Array<keyof BoardSettings>) {
       if (settings[k] !== current[k]) (out as Record<string, unknown>)[k] = settings[k];
     }
+    if (JSON.stringify(roleModels) !== JSON.stringify(board.roleModels)) out.roleModels = roleModels;
     return out;
-  }, [name, baseBranch, brief, briefBase, settings, board]);
+  }, [name, baseBranch, brief, briefBase, settings, roleModels, board]);
   const dirty = Object.keys(changes).length > 0;
 
   const save = () => {
@@ -189,7 +191,12 @@ function BoardSettingsForm({ board, onDone, onViewContext }: { board: BoardView;
       </Field>
 
       <div className="rounded-md border border-border px-3">
-        <BoardSettingsFields mode="change" value={settings} onChange={(p) => setSettings((s) => ({ ...s, ...p }))} />
+        <BoardSettingsFields
+          mode="change"
+          value={settings}
+          onChange={(p) => setSettings((s) => ({ ...s, ...p }))}
+          roleModels={{ value: roleModels, onChange: setRoleModels, warnings: board.modelWarnings }}
+        />
       </div>
 
       <DialogFooter className="items-center">

@@ -7,11 +7,13 @@ import {
   type AcceptInto,
   type BoardSettings,
   type MergeStrategy,
+  type RoleModels,
   type ReviewStrictness,
 } from '@yardmaster/shared';
 import { useT3Models } from '@/api/settings';
 import { FieldRow, NumberInput, SwitchRow } from '@/components/fields';
 import { ModelSelect, modelsOf, ProviderSelect } from '@/components/ModelSelect';
+import { RoleModelsFields } from '@/components/RoleModelsFields';
 import { Select } from '@/components/ui/select';
 
 const MERGE_LABELS: Record<MergeStrategy, string> = {
@@ -60,10 +62,12 @@ interface Props {
   mode?: 'blur' | 'change';
   /** Hide the scheduling fields (auto-run, parallel) when they're edited elsewhere. */
   hideScheduling?: boolean;
+  /** A board's model settings per role. Without it (new boards, app defaults) the planner and reviewer models are picked here. */
+  roleModels?: { value: RoleModels; onChange: (v: RoleModels) => void; warnings?: string[] };
 }
 
 /** Every BoardSettings field (used for board settings, new boards, and app-wide defaults). */
-export function BoardSettingsFields({ value, onChange, mode = 'blur', hideScheduling = false }: Props) {
+export function BoardSettingsFields({ value, onChange, mode = 'blur', hideScheduling = false, roleModels }: Props) {
   const catalog = useT3Models().data;
   const setProvider = (defaultProvider: string | null) => {
     const patch: Partial<BoardSettings> = { defaultProvider };
@@ -157,7 +161,7 @@ export function BoardSettingsFields({ value, onChange, mode = 'blur', hideSchedu
       <FieldRow label="Default provider" hint="The T3 provider for this board's threads. The models below are its models.">
         <ProviderSelect mode={mode} value={value.defaultProvider} noneLabel="Project default" onChange={setProvider} />
       </FieldRow>
-      <FieldRow label="Default model" hint="Model for implementation runs.">
+      <FieldRow label="Default model" hint={roleModels ? "What each role below uses unless it has its own." : "Model for implementation runs."}>
         <ModelSelect
           mode={mode}
           provider={value.defaultProvider}
@@ -166,24 +170,35 @@ export function BoardSettingsFields({ value, onChange, mode = 'blur', hideSchedu
           onChange={(defaultModel) => onChange({ defaultModel })}
         />
       </FieldRow>
-      <FieldRow label="Planner model">
-        <ModelSelect
+      {roleModels ? (
+        <RoleModelsFields
+          {...roleModels}
           mode={mode}
-          provider={value.defaultProvider}
-          value={value.plannerModel}
-          noneLabel="Default model"
-          onChange={(plannerModel) => onChange({ plannerModel })}
+          defaultProvider={value.defaultProvider}
+          defaultModel={value.defaultModel}
         />
-      </FieldRow>
-      <FieldRow label="Reviewer model">
-        <ModelSelect
-          mode={mode}
-          provider={value.defaultProvider}
-          value={value.reviewerModel}
-          noneLabel="Default model"
-          onChange={(reviewerModel) => onChange({ reviewerModel })}
-        />
-      </FieldRow>
+      ) : (
+        <>
+          <FieldRow label="Planner model">
+            <ModelSelect
+              mode={mode}
+              provider={value.defaultProvider}
+              value={value.plannerModel}
+              noneLabel="Default model"
+              onChange={(plannerModel) => onChange({ plannerModel })}
+            />
+          </FieldRow>
+          <FieldRow label="Reviewer model">
+            <ModelSelect
+              mode={mode}
+              provider={value.defaultProvider}
+              value={value.reviewerModel}
+              noneLabel="Default model"
+              onChange={(reviewerModel) => onChange({ reviewerModel })}
+            />
+          </FieldRow>
+        </>
+      )}
     </div>
   );
 }

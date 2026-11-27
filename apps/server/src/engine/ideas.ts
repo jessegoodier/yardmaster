@@ -143,7 +143,7 @@ export async function generateIdeas(ctx: EngineContext, boardId: string, categor
     .where(and(eq(ideaBatches.boardId, boardId), eq(ideaBatches.category, category), inArray(ideaBatches.status, OPEN)))
     .get();
   if (busy) throw new AppError('ILLEGAL_TRANSITION', `The agent is still generating ${marketing ? 'marketing tasks' : 'ideas'} for ${label}.`, 409);
-  const { provider, model } = modelFor(board, null, 'ideas');
+  const { provider, model, options } = modelFor(board, null, 'ideas');
   const promptText = ideasPrompt(ctx, boardId, category);
   const now = nowIso();
   let batch!: IdeaBatchRow;
@@ -157,7 +157,7 @@ export async function generateIdeas(ctx: EngineContext, boardId: string, categor
       threadRole: 'ideas',
       promptText,
       marker,
-      launch: { project: board.projectPath, title: `${marketing ? 'Marketing' : 'Ideas'} #${number}: ${label} ${marker}`, provider, model },
+      launch: { project: board.projectPath, title: `${marketing ? 'Marketing' : 'Ideas'} #${number}: ${label} ${marker}`, provider, model, options },
     }).id;
     batch = {
       id: newId(),

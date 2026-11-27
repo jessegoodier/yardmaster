@@ -132,7 +132,7 @@ async function ask(ctx: EngineContext, chat: InsightChatRow, text: string): Prom
       threadId = null;
     }
   }
-  const { provider, model } = modelFor(board, null, 'insight');
+  const { provider, model, options } = modelFor(board, null, 'insight');
   const marker = insightMarker(board.short, chat.number);
   let runId = '';
   const ids = { question: newId(), answer: newId() };
@@ -150,7 +150,7 @@ async function ask(ctx: EngineContext, chat: InsightChatRow, text: string): Prom
             threadRole: 'insight',
             promptText: firstPrompt(ctx, board, text, earlier),
             marker,
-            launch: { project: board.projectPath, title: `Insights #${chat.number}: ${chat.title} ${marker}`, provider, model },
+            launch: { project: board.projectPath, title: `Insights #${chat.number}: ${chat.title} ${marker}`, provider, model, options },
           },
     ).id;
     const base = { chatId: chat.id, boardId: board.id, notes: [], error: null, createdAt: now };

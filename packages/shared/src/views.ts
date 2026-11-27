@@ -29,7 +29,7 @@ import type {
   StageReason,
   ThreadRole,
 } from './enums.ts';
-import type { AppSettings, DesignChoice, ImplementResult, PlanAnswer, PlanResult, PlanTask, SpecQuestion } from './contracts.ts';
+import type { AppSettings, DesignChoice, ImplementResult, PlanAnswer, PlanResult, PlanTask, RoleModels, SpecQuestion } from './contracts.ts';
 import type { MarketingSourceView } from './marketing.ts';
 import type { ProjectRunView, RunConfig } from './projectRun.ts';
 import type { KnowledgeBuildView } from './knowledge.ts';
@@ -165,6 +165,10 @@ export interface BoardView {
   defaultModel: string | null;
   plannerModel: string | null;
   reviewerModel: string | null;
+  /** The model settings per role, with the older columns applied for a board that never saved any. */
+  roleModels: RoleModels;
+  /** Model settings that could not be applied on the last start of a role (e.g. an option the model dropped). */
+  modelWarnings: string[];
   autoApproveBelow: number | null;
   nextTaskNumber: number;
   /** Runtime mode observed on the board's last T3 thread (e.g. "full-access"), shown in settings (§16). */

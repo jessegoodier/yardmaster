@@ -135,7 +135,7 @@ export async function startBuild(ctx: EngineContext, boardId: string, o: { fresh
   if (batch.length === 0) throw new AppError('ILLEGAL_TRANSITION', 'Every file is already in the graph. Rebuild to read them all again.', 409);
 
   const promptText = buildPrompt(ctx, board, batch, all, fresh);
-  const { provider, model } = modelFor(board, null, 'knowledge');
+  const { provider, model, options } = modelFor(board, null, 'knowledge');
   const now = nowIso();
   let build!: ContextBuildRow;
   ctx.db.transaction((tx) => {
@@ -149,7 +149,7 @@ export async function startBuild(ctx: EngineContext, boardId: string, o: { fresh
       threadRole: 'knowledge',
       promptText,
       marker,
-      launch: { project: board.projectPath, title: `Context #${number}: reading ${what} into the knowledge graph ${marker}`, provider, model },
+      launch: { project: board.projectPath, title: `Context #${number}: reading ${what} into the knowledge graph ${marker}`, provider, model, options },
     }).id;
     build = {
       id: newId(),
