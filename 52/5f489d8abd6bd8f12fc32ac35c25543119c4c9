@@ -1,0 +1,16 @@
+docs/plans/t3-0.1.13-features.md
+  h_cca6aa2712613d 3-4
+docs/t3-cli-notes.md
+  h_cca6aa2712613d 140-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "525f489d8abd6bd8f12fc32ac35c25543119c4c9",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
