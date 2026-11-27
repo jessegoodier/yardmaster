@@ -1,0 +1,14 @@
+apps/server/scripts/spike.ts
+  h_cca6aa2712613d 2-3,70-78,118-119,128-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "10d612078979d44decba39f0fb1a30a46051385e",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
