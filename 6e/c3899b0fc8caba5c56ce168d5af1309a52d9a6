@@ -1,0 +1,64 @@
+apps/server/src/db/modelWarnings.ts
+  h_cca6aa2712613d 1-23
+apps/server/src/db/schema.ts
+  h_cca6aa2712613d 72-73
+apps/server/src/db/views.ts
+  h_cca6aa2712613d 4,41,427-428
+apps/server/src/engine/boards.ts
+  h_cca6aa2712613d 8,129,151
+apps/server/src/engine/ideas.ts
+  h_cca6aa2712613d 146,161
+apps/server/src/engine/imports.ts
+  h_cca6aa2712613d 270,280
+apps/server/src/engine/insights.ts
+  h_cca6aa2712613d 135,153
+apps/server/src/engine/knowledge.ts
+  h_cca6aa2712613d 138,152
+apps/server/src/engine/models.ts
+  h_cca6aa2712613d 1-162
+apps/server/src/engine/plans.ts
+  h_cca6aa2712613d 84,100
+apps/server/src/engine/runs.ts
+  h_cca6aa2712613d 39,42-43,126-127,136,567,607,711,720
+apps/server/src/engine/security.ts
+  h_cca6aa2712613d 165,180
+apps/server/test/models.test.ts
+  h_cca6aa2712613d 1-162
+apps/web/src/components/BoardSettingsFields.tsx
+  h_cca6aa2712613d 10,16,65-66,70,164,173-175,177-178,180-201
+apps/web/src/components/ModelOptions.tsx
+  h_cca6aa2712613d 1-83
+apps/web/src/components/ModelSelect.tsx
+  h_cca6aa2712613d 102-107
+apps/web/src/components/RoleModelsFields.tsx
+  h_cca6aa2712613d 1-143
+apps/web/src/components/board/BoardSettingsDialog.tsx
+  h_cca6aa2712613d 1,105,121,123,194-199
+apps/web/src/components/drawer/OverviewTab.tsx
+  h_cca6aa2712613d 22,381-382,397-406
+apps/web/src/components/plan/PlanComposerDialog.tsx
+  h_cca6aa2712613d 8,10,52,133-137,141,143
+apps/web/src/components/security/AuditDialog.tsx
+  h_cca6aa2712613d 186
+docs/api.md
+  h_cca6aa2712613d 272-281
+packages/shared/src/contracts.ts
+  h_cca6aa2712613d 390-413,420,435
+packages/shared/src/index.ts
+  h_cca6aa2712613d 16
+packages/shared/src/roleModels.ts
+  h_cca6aa2712613d 1-53
+packages/shared/src/views.ts
+  h_cca6aa2712613d 33,169-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ec3899b0fc8caba5c56ce168d5af1309a52d9a6",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
