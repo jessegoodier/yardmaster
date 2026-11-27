@@ -1,6 +1,7 @@
 // Row → view-model mapping for the REST API and SSE.
 import {
   columnFor,
+  effectiveRoleModels,
   OPEN_RUN_STATUSES,
   SECURITY_SEVERITIES,
   SLOT_STAGES,
@@ -37,6 +38,7 @@ import {
 } from '@yardmaster/shared';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
+import { modelWarningsOf } from './modelWarnings.ts';
 import {
   boards,
   designRounds,
@@ -422,6 +424,8 @@ export function boardView(db: Db, b: BoardRow): BoardView {
     defaultModel: b.defaultModel,
     plannerModel: b.plannerModel,
     reviewerModel: b.reviewerModel,
+    roleModels: effectiveRoleModels(b),
+    modelWarnings: modelWarningsOf(b.id),
     autoApproveBelow: b.autoApproveBelow,
     nextTaskNumber: b.nextTaskNumber,
     observedRuntimeMode: b.observedRuntimeMode,

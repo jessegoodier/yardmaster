@@ -81,7 +81,7 @@ type PlannerStart = { kind: 'spec'; draft: string | null } | { kind: 'plan'; spe
 /** Starts a fresh planner thread for the plan (create + retry). */
 async function startPlanner(ctx: EngineContext, plan: PlanRow, start: PlannerStart): Promise<void> {
   const board = getBoardOrThrow(ctx, plan.boardId);
-  const { provider, model } = modelFor(board, null, 'plan', plan.options.plannerModel);
+  const { provider, model, options } = modelFor(board, null, 'plan', { model: plan.options.plannerModel });
   const marker = planMarker(board.short, plan.number);
   const promptText = start.kind === 'spec' ? specPrompt(ctx, plan, board, start.draft) : plannerPrompt(ctx, plan, board, start.spec);
   let runId = '';
@@ -97,7 +97,7 @@ async function startPlanner(ctx: EngineContext, plan: PlanRow, start: PlannerSta
       threadRole: 'plan',
       promptText,
       marker,
-      launch: { project: board.projectPath, title: `Plan #${plan.number}: ${plan.title} ${marker}`, provider, model },
+      launch: { project: board.projectPath, title: `Plan #${plan.number}: ${plan.title} ${marker}`, provider, model, options },
     }).id;
   });
   emitPlan(ctx, plan.id);

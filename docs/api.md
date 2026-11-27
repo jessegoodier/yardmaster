@@ -269,6 +269,16 @@ ones are added, ones it no longer sees are fixed (`resolvedBy: 'scan'`), a fixed
 dismissed dependency reopens when a new advisory appears. Scans interrupted by a restart end `failed`. With
 `securityAutoScan`, both run again when the root checkout's HEAD moved (checked every 30 minutes) and at least daily.
 
+Model settings (`PATCH /api/boards/:id`, also accepted on create): `roleModels`, `{ roles, escalation }`, where
+`roles` has any of `planner`, `implementer`, `reviewer`, `fixer`, `other` as `{ provider, model, options }` (null
+provider/model: the board default; `options`: option id → select choice id or boolean) and `escalation` is
+`{ fromFixRound, options } | null`, merged over the fixer's options from that fix round on. The board view's
+`roleModels` is the effective setting: a board that never saved any gets it from `defaultProvider`, `defaultModel`,
+`plannerModel` and `reviewerModel` (the planner model also serves the `other` role). Options the model doesn't offer
+are left out when a run starts and listed in the board view's `modelWarnings`. Runs that send to the task thread set
+its model and options first (`thread.model-selection.set`) when they differ from what it has; boards without
+`roleModels` never do.
+
 Board fields (`PATCH /api/boards/:id`): `securityBrief`, `securityReview` (adds a security checklist to every AI
 review; reviewers title those findings "Security: …"), `securityAutoScan`. `BoardView.securityOpen` counts the open
 findings per severity.

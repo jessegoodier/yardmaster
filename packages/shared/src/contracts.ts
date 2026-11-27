@@ -387,12 +387,37 @@ export type PatchSettings = z.infer<typeof PatchSettings>;
 // REST request bodies
 // ---------------------------------------------------------------------------
 
+/** Values for a model's options (`--option id=value`), by option id. */
+export const ModelOptionValuesSchema = z.record(z.string().min(1), z.union([z.string().min(1), z.boolean()]));
+
+/** One role's provider, model and model options. Null provider/model: fall back to the board default. */
+export const RoleModelSetting = z.object({
+  provider: z.string().min(1).nullable().default(null),
+  model: z.string().min(1).nullable().default(null),
+  options: ModelOptionValuesSchema.default({}),
+});
+export type RoleModelSetting = z.infer<typeof RoleModelSetting>;
+
+/**
+ * A board's model settings per role (`boards.role_models`), plus one escalation rule: from fix round
+ * `fromFixRound` on, fix turns run with `options` merged over the fixer's.
+ */
+export const RoleModels = z.object({
+  roles: z.partialRecord(z.enum(MODEL_ROLES), RoleModelSetting).default({}),
+  escalation: z
+    .object({ fromFixRound: z.number().int().min(1), options: ModelOptionValuesSchema })
+    .nullable()
+    .default(null),
+});
+export type RoleModels = z.infer<typeof RoleModels>;
+
 export const CreateBoardBody = BoardSettings.partial().extend({
   name: z.string().trim().min(1).max(80),
   projectPath: z.string().trim().min(1),
   baseBranch: z.string().trim().min(1).optional(),
   /** Start an import right away: an agent reads the project's T3 threads and writes the board brief. */
   importFromT3: z.boolean().optional(),
+  roleModels: RoleModels.nullable().optional(),
 });
 export type CreateBoardBody = z.infer<typeof CreateBoardBody>;
 
@@ -407,6 +432,7 @@ export const PatchBoardBody = BoardSettings.partial().extend({
   contextAutoBuild: z.boolean().optional(),
   contextInPrompts: z.boolean().optional(),
   runConfig: RunConfig.nullable().optional(),
+  roleModels: RoleModels.nullable().optional(),
 });
 export type PatchBoardBody = z.infer<typeof PatchBoardBody>;
 
@@ -606,27 +632,3 @@ export const TaskActionBody = z
   })
   .default({});
 export type TaskActionBody = z.infer<typeof TaskActionBody>;
-
-/** Values for a model's options (`--option id=value`), by option id. */
-export const ModelOptionValuesSchema = z.record(z.string().min(1), z.union([z.string().min(1), z.boolean()]));
-
-/** One role's provider, model and model options. Null provider/model: fall back to the board default. */
-export const RoleModelSetting = z.object({
-  provider: z.string().min(1).nullable().default(null),
-  model: z.string().min(1).nullable().default(null),
-  options: ModelOptionValuesSchema.default({}),
-});
-export type RoleModelSetting = z.infer<typeof RoleModelSetting>;
-
-/**
- * A board's model settings per role (`boards.role_models`), plus one escalation rule: from fix round
- * `fromFixRound` on, fix turns run with `options` merged over the fixer's.
- */
-export const RoleModels = z.object({
-  roles: z.partialRecord(z.enum(MODEL_ROLES), RoleModelSetting).default({}),
-  escalation: z
-    .object({ fromFixRound: z.number().int().min(1), options: ModelOptionValuesSchema })
-    .nullable()
-    .default(null),
-});
-export type RoleModels = z.infer<typeof RoleModels>;
