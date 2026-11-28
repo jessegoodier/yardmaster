@@ -2,7 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-const API_TARGET = 'http://127.0.0.1:4417';
+// Same env vars as the server (apps/server/src/config.ts), so a second copy can run next to one already on
+// the default ports, e.g. YARDMASTER_PORT=4418 YARDMASTER_WEB_PORT=5174 YARDMASTER_HOME=~/.yardmaster-dev.
+const API_PORT = Number(process.env.YARDMASTER_PORT || 4417);
+const WEB_PORT = Number(process.env.YARDMASTER_WEB_PORT || 5173);
+const API_TARGET = `http://127.0.0.1:${API_PORT}`;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -10,7 +14,7 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   server: {
-    port: 5173,
+    port: WEB_PORT,
     strictPort: true,
     proxy: {
       '/api': {
@@ -34,7 +38,7 @@ export default defineConfig({
     },
   },
   preview: {
-    port: 5173,
+    port: WEB_PORT,
   },
   build: {
     outDir: 'dist',

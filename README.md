@@ -28,6 +28,11 @@ The server's dev script uses `node --watch --import tsx`, not `tsx watch`: on Wi
 stdin, and under `concurrently` that pipe is shared with the server, which then hangs at startup until a key is
 pressed ("Can't reach the Yardmaster server").
 
+To run a second copy next to one that is already running (for example, Yardmaster's own "Run project" on this
+repo), give it other ports and its own data dir:
+`YARDMASTER_PORT=4418 YARDMASTER_WEB_PORT=5174 YARDMASTER_HOME=~/.yardmaster-dev pnpm dev`, then open
+http://localhost:5174. The server stops at startup if its port is taken, before it opens any data.
+
 Without real agents (UI work, demos): `pnpm dev:fake`. This uses a scripted `FakeT3Client` that plays short agent
 timelines, creates real git worktrees and commits, and keeps its data apart (`%APPDATA%\yardmaster-fake`).
 Titles containing "ask" make the fake agent wait for input; titles containing "blocked" make it block.
@@ -197,6 +202,7 @@ running; nothing on the board can be changed through MCP.
 |---|---|---|
 | `YARDMASTER_HOME` | `%APPDATA%\yardmaster` / `~/.yardmaster` | data dir: `yardmaster.sqlite`, `logs/`, `prompts/` overrides |
 | `YARDMASTER_PORT` | `4417` | HTTP port (binds 127.0.0.1 only) |
+| `YARDMASTER_WEB_PORT` | `5173` | Vite dev server port (`pnpm dev`) |
 | `YARDMASTER_FAKE_T3` | unset | `1` = fake T3 |
 | `T3CODE_HOME` | `~/.t3` | where to find `bin/t3.cmd` and `userdata/server-runtime.json` |
 | `YARDMASTER_LOG_LEVEL` | `info` | pino level |
