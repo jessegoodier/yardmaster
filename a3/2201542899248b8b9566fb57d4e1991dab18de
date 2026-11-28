@@ -1,0 +1,18 @@
+SPEC.md
+  h_cca6aa2712613d 209,362,445-450,452,489-494,496,541,574-575,618,621-624,637,641-644,1181,1188
+apps/server/prompts/insight.md
+  h_cca6aa2712613d 16
+docs/plans/t3-0.1.13-features.md
+  h_cca6aa2712613d 233-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a32201542899248b8b9566fb57d4e1991dab18de",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
