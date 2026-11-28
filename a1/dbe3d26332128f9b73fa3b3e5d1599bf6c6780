@@ -1,0 +1,18 @@
+.github/workflows/ci.yml
+  h_cca6aa2712613d 97-104
+README.md
+  h_cca6aa2712613d 19-21
+apps/server/test/security.test.ts
+  h_cca6aa2712613d 3,209-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1dbe3d26332128f9b73fa3b3e5d1599bf6c6780",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
