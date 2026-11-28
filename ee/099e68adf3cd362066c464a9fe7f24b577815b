@@ -1,0 +1,18 @@
+README.md
+  h_cca6aa2712613d 31-35,205
+apps/server/src/index.ts
+  h_cca6aa2712613d 3,23-31,33-47
+apps/web/vite.config.ts
+  h_cca6aa2712613d 5-9,17,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee099e68adf3cd362066c464a9fe7f24b577815b",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
