@@ -1,27 +1,7 @@
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "2-5 sentence overview of the approach",
-  "assumptions": ["…"],
-  "openQuestions": ["… (non-blocking questions for the user, one per item, not numbered)"],
-  "milestones": [
-    { "title": "Short name, < 60 chars", "goal": "What works once this milestone is done" }
-  ],
-  "tasks": [
-    {
-      "key": "T1",
-      "title": "Imperative, < 70 chars",
-      "description": "Markdown. What to build and why, key decisions, pointers to relevant files.",
-      "acceptanceCriteria": ["Observable, testable statements"],
-      "complexity": "trivial | small | medium | large",
-      "category": "feature | bug | refactor | test | docs | infra | design",
-      "priority": "high | medium | low",
-      "dependsOn": ["T0"],
-      "touches": ["src/auth/", "src/routes/login.tsx"],
-      "milestone": "Title of one of the milestones"
-    }
-  ]
-}
-```
+When you are done, submit the plan with `t3_submit_output`. Rules the schema can't check:
+- Task keys are `T1`, `T2`, … and each is used once. Every key in `dependsOn` must be the key of another task in
+  this plan, and the dependencies must not form a cycle.
+- A task's `milestone` must be the exact `title` of one of this plan's milestones, or of a milestone already on
+  the board.
+- Put the tasks and milestones in a sensible order: milestones in the order they should be finished.

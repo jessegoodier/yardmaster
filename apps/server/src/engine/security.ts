@@ -21,7 +21,7 @@ import { childLog } from '../log.ts';
 import { auditView, emitSecurityAudit, recordAudit } from '../security/service.ts';
 import { errorMessage, newId, nowIso, securityMarker } from '../util.ts';
 import { AppError, emitBoard, getBoardOrThrow, type EngineContext } from './context.ts';
-import { parseAuditResult } from './results.ts';
+import { parseAuditResult, type SubmittedResult } from './results.ts';
 import { auditOfRun, failAuditRun, finishRun, insertRun, launchRun, modelFor, requireHealthy } from './runs.ts';
 import { knowledgeFor } from '../knowledge/service.ts';
 
@@ -162,7 +162,7 @@ export async function startAudit(ctx: EngineContext, boardId: string, body: Star
     }
     if (baseSha === headSha) throw new AppError('ILLEGAL_TRANSITION', `Nothing was committed since audit #${last.number}.`, 409);
   }
-  const { provider, model } = modelFor(board, null, 'security', body.model ?? null);
+  const { provider, model, options } = modelFor(board, null, 'security', { model: body.model });
   const spec = { boardId, scope: body.scope, focus: body.focus, paths: body.scope === 'paths' ? body.paths : [], instructions: body.instructions, baseSha, headSha };
   const promptText = auditPrompt(ctx, spec);
   const now = nowIso();
@@ -177,7 +177,7 @@ export async function startAudit(ctx: EngineContext, boardId: string, body: Star
       threadRole: 'security',
       promptText,
       marker,
-      launch: { project: board.projectPath, title: `Security audit #${number}: ${SCOPE_LABELS[body.scope]} ${marker}`, provider, model },
+      launch: { project: board.projectPath, title: `Security audit #${number}: ${SCOPE_LABELS[body.scope]} ${marker}`, provider, model, options },
     }).id;
     audit = {
       id: newId(),
@@ -228,7 +228,7 @@ export function securityAttention(ctx: EngineContext, run: RunRow, waiting: bool
 export async function finalizeAudit(
   ctx: EngineContext,
   run: RunRow,
-  o: { texts: string[]; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
+  o: { texts: string[]; submitted: SubmittedResult; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
 ): Promise<void> {
   const audit = auditOfRun(ctx, run.id);
   if (!audit || !OPEN.includes(audit.status)) return finishRun(ctx.db, run.id, { status: o.runStatus });
@@ -237,7 +237,7 @@ export async function finalizeAudit(
 
   if (o.runStatus !== 'completed') return fail(`The agent's run ended ${o.threadStatus.replace('_', ' ')}.`);
 
-  const parsed = parseAuditResult(o.texts);
+  const parsed = parseAuditResult(o.submitted);
   if (parsed.ok) {
     const r = parsed.value;
     const now = nowIso();

@@ -216,6 +216,7 @@ export function createApp(o: AppOptions): Hono {
       launcher: launcher ? { kind: launcher.kind, command: launcher.command, cliPath: launcher.cliPath } : null,
       promptsDir: ctx.config.promptsOverrideDir,
       overriddenPrompts: ctx.prompts.overridden(),
+      outdatedPrompts: ctx.prompts.outdated(),
       templates: [...TEMPLATE_NAMES],
     });
   });

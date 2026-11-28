@@ -85,48 +85,75 @@ export const findingRef = (number: number) => `S-${number}`;
 export const MAX_AUDIT_FINDINGS = 30;
 
 export const AuditFinding = z.object({
-  title: z.string().trim().min(3).max(140),
-  severity: z.enum(SECURITY_SEVERITIES),
-  category: z.enum(SECURITY_CATEGORIES).catch('other'),
-  file: z.string().trim().max(400).nullish().catch(null),
-  line: z.number().int().positive().nullish().catch(null),
+  title: z.string().trim().min(3).max(140).describe("The problem, under 90 characters, e.g. 'SQL injection in the search endpoint'."),
+  severity: z
+    .enum(SECURITY_SEVERITIES)
+    .describe(
+      'critical: exploitable remotely without an account, leading to takeover, data breach or code execution. high: easy for any user, serious impact. medium: needs specific conditions or has limited impact. low: hardening. info: worth knowing, no action.',
+    ),
+  category: z.enum(SECURITY_CATEGORIES).catch('other').describe('The kind of problem. Use other when none fits.'),
+  file: z.string().trim().max(400).nullish().catch(null).describe('Repo-relative path where the problem is.'),
+  line: z.number().int().positive().nullish().catch(null).describe('Line number in that file.'),
   /** One or two sentences for the card. */
-  description: z.string().trim().min(1),
+  description: z.string().trim().min(1).describe('1-2 plain sentences for the card: what is wrong and what an attacker gains.'),
   /** Markdown: the evidence (code), how an attacker reaches it, what they gain. */
-  details: z.string().default(''),
+  details: z
+    .string()
+    .default('')
+    .describe('Markdown: a short quote of the code, how an attacker reaches it (entry point to sink), and the impact.'),
   /** Markdown: how to fix it. */
-  recommendation: z.string().default(''),
+  recommendation: z.string().default('').describe('Markdown: how to fix it here, concretely.'),
   cwe: z
     .string()
     .trim()
     .regex(/^CWE-\d+$/i)
     .nullish()
-    .catch(null),
-  confidence: z.enum(SECURITY_CONFIDENCES).catch('medium'),
-  acceptanceCriteria: z.array(z.string().min(1)).default([]),
-  touches: z.array(z.string()).default([]),
-});
+    .catch(null)
+    .describe('CWE id like CWE-89, if one fits.'),
+  confidence: z
+    .enum(SECURITY_CONFIDENCES)
+    .catch('medium')
+    .describe('high: traced end to end. medium: a step depends on something you could not see. low: a pattern worth a human look.'),
+  acceptanceCriteria: z.array(z.string().min(1)).default([]).describe('Observable statements that show it is fixed.'),
+  touches: z.array(z.string()).default([]).describe('Repo-relative files the fix would change.'),
+}).describe('One exploitable problem, with evidence.');
 export type AuditFinding = z.infer<typeof AuditFinding>;
 
 export const AUDIT_COVERAGE_STATUSES = ['ok', 'issues', 'not_applicable', 'not_checked'] as const;
 export type AuditCoverageStatus = (typeof AUDIT_COVERAGE_STATUSES)[number];
 export const AuditCoverage = z.object({
-  area: z.string().trim().min(1).max(80),
-  status: z.enum(AUDIT_COVERAGE_STATUSES).catch('not_checked'),
-  note: z.string().default(''),
-});
+  area: z.string().trim().min(1).max(80).describe('The focus area, e.g. Authentication.'),
+  status: z
+    .enum(AUDIT_COVERAGE_STATUSES)
+    .catch('not_checked')
+    .describe('ok: checked, nothing found. issues: findings exist. not_applicable: the project is not exposed. not_checked: you did not get to it.'),
+  note: z.string().default('').describe('What you checked, in one line.'),
+}).describe('What was checked in one area, including areas found fine.');
 export type AuditCoverage = z.infer<typeof AuditCoverage>;
 
 export const AuditResult = z.object({
   /** Markdown, a short paragraph: the overall state and what matters most. */
-  summary: z.string().trim().min(1),
+  summary: z.string().trim().min(1).describe('Markdown, a short paragraph: the overall state and what matters most.'),
   /** Markdown: entry points, trust boundaries, sensitive data, how auth works. */
-  attackSurface: z.string().default(''),
-  coverage: z.array(AuditCoverage).max(30).default([]),
-  findings: z.array(AuditFinding).max(MAX_AUDIT_FINDINGS),
+  attackSurface: z
+    .string()
+    .default('')
+    .describe('Markdown: entry points, trust boundaries, sensitive data, how auth works.'),
+  coverage: z
+    .array(AuditCoverage)
+    .max(30)
+    .default([])
+    .describe('One entry per focus area, and any other area you looked at.'),
+  findings: z
+    .array(AuditFinding)
+    .max(MAX_AUDIT_FINDINGS)
+    .describe('Up to 30, most severe first. Empty is a valid result: say what you checked in summary.'),
   /** References ("S-3") of earlier audit findings the agent checked and found fixed. */
-  resolved: z.array(z.string()).default([]),
-});
+  resolved: z
+    .array(z.string())
+    .default([])
+    .describe('References like S-3 of earlier findings you checked and found fixed.'),
+}).describe('The result of a security audit.');
 export type AuditResult = z.infer<typeof AuditResult>;
 
 // ---------------------------------------------------------------------------

@@ -220,10 +220,19 @@ export function SettingsPage() {
                         <ul className="grid gap-1 sm:grid-cols-2">
                           {i.templates.map((t) => {
                             const overridden = i.overriddenPrompts.includes(t);
+                            const outdated = i.outdatedPrompts.includes(t);
                             return (
                               <li key={t} className="flex items-center justify-between rounded-md border border-border px-2.5 py-1.5">
                                 <Mono>{t}</Mono>
-                                {overridden ? <Badge variant="warning">overridden</Badge> : <span className="text-2xs text-muted-foreground">built-in</span>}
+                                {outdated ? (
+                                  <Badge variant="warning" title="This override still asks for a ```yardmaster-result block. Agents now submit results with t3_submit_output: remove the block from the file.">
+                                    overridden, outdated
+                                  </Badge>
+                                ) : overridden ? (
+                                  <Badge variant="warning">overridden</Badge>
+                                ) : (
+                                  <span className="text-2xs text-muted-foreground">built-in</span>
+                                )}
                               </li>
                             );
                           })}

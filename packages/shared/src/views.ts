@@ -22,6 +22,7 @@ import type {
   Priority,
   ProjectImportStatus,
   ReviewStrictness,
+  RunErrorKind,
   RunKind,
   RunStatus,
   Severity,
@@ -29,7 +30,7 @@ import type {
   StageReason,
   ThreadRole,
 } from './enums.ts';
-import type { AppSettings, DesignChoice, ImplementResult, PlanAnswer, PlanResult, PlanTask, SpecQuestion } from './contracts.ts';
+import type { AppSettings, DesignChoice, ImplementResult, PlanAnswer, PlanResult, PlanTask, RoleModels, SpecQuestion } from './contracts.ts';
 import type { MarketingSourceView } from './marketing.ts';
 import type { ProjectRunView, RunConfig } from './projectRun.ts';
 import type { KnowledgeBuildView } from './knowledge.ts';
@@ -41,7 +42,25 @@ export interface HealthView {
   version?: string;
   error?: string;
   fake?: boolean;
+  /**
+   * False when the running T3 Code is older than `minVersion`: Yardmaster treats T3 as unavailable then.
+   * Missing when T3 can't be reached or its version can't be read.
+   */
+  versionOk?: boolean;
+  minVersion?: string;
   checkedAt: string;
+}
+
+/** Values for a model's options, by option id (what `t3 thread start --option id=value` takes). */
+export type ModelOptionValues = Record<string, string | boolean>;
+
+/** One option a model takes (T3's `optionDescriptors`), e.g. reasoning effort. */
+export interface T3ModelOptionView {
+  id: string;
+  label: string;
+  type: 'select' | 'boolean';
+  /** The choices of a `select` option; empty for `boolean`. */
+  choices: Array<{ id: string; label: string; description?: string; isDefault: boolean }>;
 }
 
 /** A model a T3 provider offers (from T3's server config). */
@@ -52,6 +71,8 @@ export interface T3ModelView {
   isDefault: boolean;
   /** Hidden in T3's model pickers by the user. */
   hidden: boolean;
+  /** The options the model takes, in T3's order. */
+  options: T3ModelOptionView[];
 }
 
 export interface T3ProviderView {
@@ -145,6 +166,10 @@ export interface BoardView {
   defaultModel: string | null;
   plannerModel: string | null;
   reviewerModel: string | null;
+  /** The model settings per role, with the older columns applied for a board that never saved any. */
+  roleModels: RoleModels;
+  /** Model settings that could not be applied on the last start of a role (e.g. an option the model dropped). */
+  modelWarnings: string[];
   autoApproveBelow: number | null;
   nextTaskNumber: number;
   /** Runtime mode observed on the board's last T3 thread (e.g. "full-access"), shown in settings (§16). */
@@ -239,6 +264,10 @@ export interface TaskView {
   modelOverride: string | null;
   lastSummary: string | null;
   lastMessage: string | null;
+  /** Why the latest run of a failed task ended (usage limit, crash, …); null when it isn't failed or the run had no reason. */
+  failureKind: RunErrorKind | null;
+  /** Linked pull requests T3 reports as still open (the card shows it above 1). Not stored: read each reconcile tick. */
+  openPullRequests: number;
   resultMissing: boolean;
   prUrl: string | null;
   lastThreadStatus: string | null;
@@ -383,6 +412,8 @@ export interface RunView {
   /** Agent summary from the result block, when there is one. */
   summary: string | null;
   error: string | null;
+  /** What kind of failure `error` is, for a run that ended badly. */
+  errorKind: RunErrorKind | null;
   external: boolean;
   startedAt: string;
   finishedAt: string | null;
@@ -580,6 +611,8 @@ export interface SettingsInfo {
   launcher: { kind: string; command: string; cliPath: string } | null;
   promptsDir: string;
   overriddenPrompts: string[];
+  /** Overrides still written for the old fenced result block; Yardmaster strips it when rendering them. */
+  outdatedPrompts: string[];
   templates: string[];
 }
 

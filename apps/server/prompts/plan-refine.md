@@ -21,4 +21,4 @@ Work the answers into the affected tasks and `assumptions`, and remove answered 
 {{/answers.length}}
 Keep task keys stable for tasks that did not change, use new keys for new tasks, and keep the same rules as
 before (no file edits, max {{maxTasks}} tasks).
-End your final message with the complete, updated ```yardmaster-result``` block in the same format as before.
+When you finish, submit the complete, updated plan with `t3_submit_output`, in the same format as before.

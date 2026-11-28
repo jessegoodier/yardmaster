@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execa } from 'execa';
 import { childLog } from '../log.ts';
 import { sleep } from '../util.ts';
-import type { T3ModelCatalogView } from '@yardmaster/shared';
+import { meetsMinT3Version, MIN_T3_VERSION, type ModelOptionValues, type T3ModelCatalogView } from '@yardmaster/shared';
 import { buildArgs, resolveLauncher, type Launcher } from './launcher.ts';
 import {
   normalizeBackgroundWork,
@@ -12,20 +12,30 @@ import {
   normalizeMessages,
   normalizeModelCatalog,
   normalizeProjects,
+  normalizeRunOutputs,
   normalizeSummary,
   resolveModelSelection,
   T3CliError,
   type BackgroundTask,
+  type ModelSelection,
+  type RunOutput,
+  type SendOptions,
   type StartThreadOptions,
   type T3Client,
   type T3Health,
   type T3Project,
   type ThreadCommandResult,
-  type ThreadDetail,
-  type ThreadMessage,
+  type ThreadShow,
   type ThreadSummary,
 } from './T3Client.ts';
-import { dispatchThreadCommands, getServerConfig, getShellSnapshot } from './T3Ws.ts';
+import {
+  dispatchThreadCommands,
+  getServerConfig,
+  getShellSnapshot,
+  getThreadRuns,
+  setThreadModelSelection,
+  T3WsConnectionError,
+} from './T3Ws.ts';
 
 const log = childLog('t3cli');
 
@@ -35,6 +45,18 @@ const WRITE_TIMEOUT_MS = 60_000;
 const CATALOG_TTL_MS = 60_000;
 /** The same for the project list (T3's shell snapshot), which changes more often. */
 const PROJECTS_TTL_MS = 15_000;
+/** Sessions for T3's `/ws` live this long; one is reused until a minute before it expires. */
+const WS_SESSION_TTL = '5m';
+const WS_SESSION_TTL_MS = 5 * 60_000;
+const WS_SESSION_REUSE_MS = WS_SESSION_TTL_MS - 60_000;
+/** Every `/ws` call shares one session, so it carries the scopes of all of them. */
+const WS_SCOPES = ['orchestration:read', 'orchestration:operate'];
+
+interface WsSession {
+  sessionId: string | null;
+  token: string;
+  issuedAt: number;
+}
 
 const NOT_FOUND_RE = /no longer available|not found|does not exist|unknown thread/i;
 const UNAVAILABLE_RE = /ECONNREFUSED|not running|could not connect|unable to connect|server is not|no server|connect ENOENT/i;
@@ -50,6 +72,7 @@ export class CliT3Client implements T3Client {
   private launcherError: string | null = null;
   private catalog: { at: number; value: Promise<T3ModelCatalogView> } | null = null;
   private shell: { at: number; value: Promise<unknown> } | null = null;
+  private wsSession: Promise<WsSession> | null = null;
 
   constructor(private readonly opts: CliT3ClientOptions) {}
 
@@ -172,7 +195,18 @@ export class CliT3Client implements T3Client {
     try {
       const ctrl = AbortSignal.timeout(3000);
       await fetch(runtime.origin, { signal: ctrl, redirect: 'manual' });
-      return { cliFound: true, serverReachable: true, version: runtime.serverVersion };
+      const versionOk = runtime.serverVersion ? meetsMinT3Version(runtime.serverVersion) : null;
+      if (versionOk === false) {
+        return {
+          cliFound: true,
+          serverReachable: true,
+          version: runtime.serverVersion,
+          versionOk: false,
+          minVersion: MIN_T3_VERSION,
+          error: `Yardmaster needs T3 Code ${MIN_T3_VERSION} or newer (this is ${runtime.serverVersion}). Update T3 Code to continue.`,
+        };
+      }
+      return { cliFound: true, serverReachable: true, version: runtime.serverVersion, minVersion: MIN_T3_VERSION, ...(versionOk ? { versionOk } : {}) };
     } catch (err) {
       return {
         cliFound: true,
@@ -193,39 +227,48 @@ export class CliT3Client implements T3Client {
     } else {
       args.push('--title', o.title);
     }
-    const selection = await this.selectionFor(o.provider, o.model);
+    const options = Object.entries(o.options ?? {});
+    // `--option` needs `--provider` and `--model`, so options alone resolve the model T3 would pick.
+    const selection = await this.selectionFor(o.provider, o.model, options.length > 0);
     if (selection) args.push('--provider', selection.provider, '--model', selection.model);
+    if (selection) for (const [id, value] of options) args.push('--option', `${id}=${String(value)}`);
     if (o.worktree) args.push('--worktree', o.worktree.baseRef, '--branch', o.worktree.branch);
+    if (o.outputSchemaPath) args.push('--output-schema', o.outputSchemaPath);
     args.push(o.project, '-');
     const out = await this.exec(args, { stdin: message, timeoutMs: WRITE_TIMEOUT_MS });
     return parseStartOutput(this.parseJson(out, 'thread start'));
   }
 
   /** `--provider` and `--model` for a start. The CLI takes them only together, so a missing half comes from T3. */
-  private async selectionFor(provider: string | null | undefined, model: string | null | undefined) {
+  private async selectionFor(provider: string | null | undefined, model: string | null | undefined, forOptions = false) {
     if (provider && model) return { provider, model };
-    if (!provider && !model) return null;
+    if (!provider && !model && !forOptions) return null;
     try {
-      return resolveModelSelection(await this.modelCatalog(), provider, model);
+      const catalog = await this.modelCatalog();
+      return resolveModelSelection(catalog, provider || (forOptions && !model ? catalog.defaultProvider : null), model);
     } catch (err) {
       if (err instanceof T3CliError) throw err;
       throw new T3CliError({ message: err instanceof Error ? err.message : String(err), code: 'EMODEL' });
     }
   }
 
-  async send(threadId: string, message: string): Promise<{ runId?: string }> {
-    const out = await this.exec(['thread', 'send', '--json', threadId, '-'], { stdin: message, timeoutMs: WRITE_TIMEOUT_MS });
+  async send(threadId: string, message: string, o: SendOptions = {}): Promise<{ runId?: string }> {
+    const args = ['thread', 'send', '--json'];
+    if (o.outputSchemaPath) args.push('--output-schema', o.outputSchemaPath);
+    args.push(threadId, '-');
+    const out = await this.exec(args, { stdin: message, timeoutMs: WRITE_TIMEOUT_MS });
     const json = this.parseJson(out, 'thread send') as Record<string, unknown>;
     return { runId: pickRunId(json) };
   }
 
-  async show(threadId: string, o: { messages?: number } = {}): Promise<{ thread: ThreadDetail; messages: ThreadMessage[] }> {
+  async show(threadId: string, o: { messages?: number } = {}): Promise<ThreadShow> {
     const args = ['thread', 'show', '--json'];
     if (o.messages !== undefined) args.push('--messages', String(o.messages));
     args.push(threadId);
     return this.withRetry(async () => {
       const json = this.parseJson(await this.exec(args, { timeoutMs: READ_TIMEOUT_MS }), 'thread show') as Record<string, unknown>;
-      return { thread: normalizeDetail(json.thread ?? json), messages: normalizeMessages(json.messages) };
+      const error = typeof json.error === 'string' && json.error.trim() ? json.error.trim() : null;
+      return { thread: normalizeDetail(json.thread ?? json), messages: normalizeMessages(json.messages), error };
     });
   }
 
@@ -251,15 +294,13 @@ export class CliT3Client implements T3Client {
    */
   async settleThreads(threadIds: string[]): Promise<ThreadCommandResult[]> {
     if (!threadIds.length) return [];
-    return this.withWsSession(['orchestration:read', 'orchestration:operate'], (origin, token) =>
-      dispatchThreadCommands({ origin, token, type: 'thread.settle', threadIds }),
-    );
+    return this.withWsSession((origin, token) => dispatchThreadCommands({ origin, token, type: 'thread.settle', threadIds }));
   }
 
   /** From T3's WebSocket API (the CLI cannot list providers), cached for a minute. */
   modelCatalog(): Promise<T3ModelCatalogView> {
     if (this.catalog && Date.now() - this.catalog.at < CATALOG_TTL_MS) return this.catalog.value;
-    const value = this.withWsSession(['orchestration:read'], async (origin, token) => normalizeModelCatalog(await getServerConfig({ origin, token })));
+    const value = this.withWsSession(async (origin, token) => normalizeModelCatalog(await getServerConfig({ origin, token })));
     const entry = { at: Date.now(), value };
     this.catalog = entry;
     value.catch(() => {
@@ -281,7 +322,7 @@ export class CliT3Client implements T3Client {
   /** T3's shell snapshot (~2 KB per thread), reused when it is at most `maxAgeMs` old. */
   private shellSnapshot(maxAgeMs: number): Promise<unknown> {
     if (this.shell && Date.now() - this.shell.at <= maxAgeMs) return this.shell.value;
-    const value = this.withWsSession(['orchestration:read'], (origin, token) => getShellSnapshot({ origin, token }));
+    const value = this.withWsSession((origin, token) => getShellSnapshot({ origin, token }));
     const entry = { at: Date.now(), value };
     this.shell = entry;
     value.catch(() => {
@@ -290,12 +331,73 @@ export class CliT3Client implements T3Client {
     return value;
   }
 
-  /** Runs `fn` against T3's `/ws` with a short-lived session from `t3 auth session issue`, revoked afterwards. */
-  private async withWsSession<T>(scopes: string[], fn: (origin: string, token: string) => Promise<T>): Promise<T> {
+  /** From T3's thread projection over `/ws` (the CLI prints a run's result only with `--wait`). */
+  async runOutputs(threadId: string): Promise<RunOutput[]> {
+    return normalizeRunOutputs(await this.withWsSession((origin, token) => getThreadRuns({ origin, token, threadId })));
+  }
+
+  /** Over `/ws`: `thread send` cannot change the model. */
+  async setModelSelection(threadId: string, selection: ModelSelection): Promise<void> {
+    const options = Object.entries(selection.options ?? ({} as ModelOptionValues)).map(([id, value]) => ({ id, value }));
+    await this.withWsSession((origin, token) =>
+      setThreadModelSelection({
+        origin,
+        token,
+        threadId,
+        modelSelection: { instanceId: selection.provider, model: selection.model, ...(options.length ? { options } : {}) },
+      }),
+    );
+  }
+
+  /** Revokes the reused `/ws` session (on shutdown). */
+  async dispose(): Promise<void> {
+    const pending = this.wsSession;
+    this.wsSession = null;
+    const session = await pending?.catch(() => null);
+    if (session?.sessionId) await this.revokeSession(session.sessionId);
+  }
+
+  /**
+   * Runs `fn` against T3's `/ws` with a session from `t3 auth session issue`. The session is reused for
+   * a few minutes, so a busy board doesn't issue and revoke one per call. A connection failure with a
+   * reused session (it may have been revoked, or T3 restarted) retries once with a new one.
+   */
+  private async withWsSession<T>(fn: (origin: string, token: string) => Promise<T>): Promise<T> {
     const runtime = readServerRuntime(this.opts.t3Home);
     if (!runtime) throw new T3CliError({ message: 'T3 Code server runtime info not found (is T3 running?)', code: 'ENOENT', unavailable: true });
+    for (let attempt = 0; ; attempt++) {
+      const fresh = !this.wsSession;
+      const session = await this.currentWsSession();
+      try {
+        return await fn(runtime.origin, session.token);
+      } catch (err) {
+        if (err instanceof T3WsConnectionError) this.dropWsSession(session);
+        if (err instanceof T3WsConnectionError && !fresh && attempt === 0) continue;
+        throw new T3CliError({ message: err instanceof Error ? err.message : String(err), code: 'EWS', unavailable: err instanceof T3WsConnectionError });
+      }
+    }
+  }
+
+  /**
+   * The reused session, or a new one once it is within a minute of expiring. A replaced session is not
+   * revoked: another call may still be using it, and it expires by itself.
+   */
+  private async currentWsSession(): Promise<WsSession> {
+    const pending = this.wsSession;
+    const session = await pending?.catch(() => null);
+    if (session && Date.now() - session.issuedAt < WS_SESSION_REUSE_MS) return session;
+    if (this.wsSession !== pending && this.wsSession) return this.currentWsSession();
+    const issuing = this.issueWsSession();
+    this.wsSession = issuing;
+    issuing.catch(() => {
+      if (this.wsSession === issuing) this.wsSession = null;
+    });
+    return issuing;
+  }
+
+  private async issueWsSession(): Promise<WsSession> {
     const out = await this.exec(
-      ['auth', 'session', 'issue', ...scopes.flatMap((s) => ['--scope', s]), '--ttl', '5m', '--label', 'Yardmaster', '--json'],
+      ['auth', 'session', 'issue', ...WS_SCOPES.flatMap((s) => ['--scope', s]), '--ttl', WS_SESSION_TTL, '--label', 'Yardmaster', '--json'],
       { timeoutMs: WRITE_TIMEOUT_MS },
     );
     // Parsed here rather than with parseJson, whose errors would carry the token in `stdout`.
@@ -306,17 +408,23 @@ export class CliT3Client implements T3Client {
       /* reported below */
     }
     if (typeof issued.token !== 'string') throw new T3CliError({ message: 'auth session issue printed no token', code: 'EJSON' });
-    try {
-      return await fn(runtime.origin, issued.token);
-    } catch (err) {
-      throw new T3CliError({ message: err instanceof Error ? err.message : String(err), code: 'EWS', unavailable: true });
-    } finally {
-      if (typeof issued.sessionId === 'string') {
-        await this.exec(['auth', 'session', 'revoke', issued.sessionId], { timeoutMs: READ_TIMEOUT_MS }).catch((err) =>
-          log.warn({ err: err instanceof Error ? err.message : String(err) }, 'could not revoke a T3 session (it expires in 5 minutes)'),
-        );
-      }
-    }
+    return { token: issued.token, sessionId: typeof issued.sessionId === 'string' ? issued.sessionId : null, issuedAt: Date.now() };
+  }
+
+  /** Forgets a session that failed to connect, so the next call issues a new one. */
+  private dropWsSession(session: WsSession): void {
+    void this.wsSession?.then(
+      (current) => {
+        if (current === session) this.wsSession = null;
+      },
+      () => undefined,
+    );
+  }
+
+  private async revokeSession(sessionId: string): Promise<void> {
+    await this.exec(['auth', 'session', 'revoke', sessionId], { timeoutMs: READ_TIMEOUT_MS }).catch((err) =>
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, 'could not revoke a T3 session (it expires in 5 minutes)'),
+    );
   }
 }
 

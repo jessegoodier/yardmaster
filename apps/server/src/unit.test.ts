@@ -1,74 +1,145 @@
 import { describe, expect, it } from 'vitest';
-import { extractResultBlock, parseImplementResult, parsePlanResult, parseReviewResult } from './engine/results.ts';
-import { PromptStore, renderTemplate, TEMPLATE_NAMES } from './engine/prompts.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { meetsMinT3Version, RESULT_KINDS } from '@yardmaster/shared';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { defaultResultKind, OutputSchemaFiles, outputJsonSchema, T3_MAX_SCHEMA_CHARS, withoutPatterns } from './engine/outputSchemas.ts';
+import { parseImplementResult, parsePlanResult, parseReviewResult } from './engine/results.ts';
+import { hasFencedResult, PromptStore, renderTemplate, stripFencedResult, TEMPLATE_NAMES } from './engine/prompts.ts';
+import { splitFakeResult } from './t3/FakeT3Client.ts';
 import { buildArgs, parseT3Cmd, SAFE_ARG, type Launcher } from './t3/launcher.ts';
 import { parseStartOutput } from './t3/CliT3Client.ts';
-import { normalizeModelCatalog, prUrlOf, prStateOf, resolveModelSelection } from './t3/T3Client.ts';
+import { normalizeModelCatalog, normalizeRunOutputs, normalizeSummary, prUrlOf, prStateOf, resolveModelSelection } from './t3/T3Client.ts';
+import { isHealthy } from './t3/health.ts';
 import { parseNumstat } from './git/git.ts';
 import { slugify, taskBranchName } from './util.ts';
 
-const fence = (body: string, tag = 'yardmaster-result') => '```' + tag + '\n' + body + '\n```';
+const sub = (value: unknown) => ({ value });
 
-describe('result block extraction (spec §9.1)', () => {
-  it('returns the last block across messages', () => {
-    const msgs = [`first\n${fence('{"a":1}')}`, `text\n${fence('{"a":2}')}\nmore\n${fence('{"a":3}')}`];
-    expect(extractResultBlock(msgs)).toBe('{"a":3}');
-  });
-
-  it('ignores a fence tag mentioned mid-line in prose', () => {
-    expect(extractResultBlock(['I will end with a ```yardmaster-result block\nlater'])).toBeNull();
-  });
-
-  it('ignores other code blocks', () => {
-    const msg = `${fence('{"x":1}', 'json')}\n${fence('{"status":"done","summary":"ok"}')}\n${fence('console.log(1)', 'ts')}`;
-    expect(extractResultBlock([msg])).toBe('{"status":"done","summary":"ok"}');
-  });
-
-  it('falls back to earlier messages when the last has no block', () => {
-    expect(extractResultBlock([fence('{"a":1}'), 'no block here'])).toBe('{"a":1}');
-  });
-
-  it('handles CRLF and longer fences', () => {
-    expect(extractResultBlock(['````yardmaster-result\r\n{"a":1}\r\n````'])).toBe('{"a":1}');
-  });
-
-  it('still reads the tag from before the rename', () => {
-    expect(extractResultBlock([fence('{"a":1}', 't3board-result')])).toBe('{"a":1}');
-  });
-
-  it('reports a missing block', () => {
-    const r = parseImplementResult(['all done!']);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.missing).toBe(true);
-  });
-
-  it('reports broken JSON', () => {
-    const r = parseImplementResult([fence('{ "status": "done", ')]);
+describe('submitted results (spec §9.1)', () => {
+  it('reports a run that submitted nothing', () => {
+    const r = parseImplementResult(null);
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      expect(r.missing).toBe(false);
-      expect(r.errors[0]).toMatch(/not valid JSON/);
+      expect(r.missing).toBe(true);
+      expect(r.raw).toBeNull();
     }
   });
 
-  it('validates with zod and applies defaults', () => {
-    const r = parseImplementResult([fence('{"status":"done","summary":"s"}')]);
+  it('validates with zod and applies defaults and transforms', () => {
+    const r = parseImplementResult(sub({ status: 'done', summary: 's' }));
     expect(r.ok && r.value.changes).toEqual([]);
     expect(r.ok && r.value.tldr).toBeUndefined(); // optional: older results have none
-    const withTldr = parseImplementResult([fence('{"status":"done","tldr":"Short.","summary":"s"}')]);
+    expect(r.ok && r.raw).toBe('{"status":"done","summary":"s"}');
+    const withTldr = parseImplementResult(sub({ status: 'done', tldr: 'Short.', summary: 's' }));
     expect(withTldr.ok && withTldr.value.tldr).toBe('Short.');
-    const bad = parseReviewResult([fence('{"verdict":"maybe","summary":"s"}')]);
+    const bad = parseReviewResult(sub({ verdict: 'maybe', summary: 's' }));
     expect(bad.ok).toBe(false);
-    const scored = parseReviewResult([fence('{"verdict":"pass","summary":"s","humanReview":{"score":3.6,"reason":"docs"}}')]);
+    if (!bad.ok) expect(bad.missing).toBe(false);
+    const scored = parseReviewResult(sub({ verdict: 'pass', summary: 's', humanReview: { score: 3.6, reason: 'docs' } }));
     expect(scored.ok && scored.value.humanReview).toEqual({ score: 4, reason: 'docs' });
     // A malformed score is dropped (the task then goes to the human); it never fails the review.
-    for (const humanReview of ['{"score":11}', '{"score":"low"}', '7']) {
-      const r = parseReviewResult([fence(`{"verdict":"pass","summary":"s","humanReview":${humanReview}}`)]);
-      expect(r.ok && r.value.humanReview, humanReview).toBeUndefined();
+    for (const humanReview of [{ score: 11 }, { score: 'low' }, 7]) {
+      const r = parseReviewResult(sub({ verdict: 'pass', summary: 's', humanReview }));
+      expect(r.ok && r.value.humanReview, JSON.stringify(humanReview)).toBeUndefined();
     }
-    const plan = parsePlanResult([fence(JSON.stringify({ summary: 's', tasks: [{ key: 'T1', title: 'Do it', description: 'd', acceptanceCriteria: ['a'], complexity: 'small', category: 'feature', dependsOn: ['T2'] }] }))]);
+    // Refinements JSON Schema can't express still fail here, and go back to the agent as corrections.
+    const plan = parsePlanResult(sub({ summary: 's', tasks: [{ key: 'T1', title: 'Do it', description: 'd', acceptanceCriteria: ['a'], complexity: 'small', category: 'feature', dependsOn: ['T2'] }] }));
     expect(plan.ok).toBe(false);
     if (!plan.ok) expect(plan.errors.join()).toMatch(/unknown key T2/);
+  });
+
+  it('gives every run kind the result it returns', () => {
+    expect(defaultResultKind('implement')).toBe('implement');
+    expect(defaultResultKind('fix')).toBe('implement');
+    expect(defaultResultKind('options')).toBe('implement');
+    expect(defaultResultKind('security')).toBe('audit');
+    expect(defaultResultKind('spec')).toBe('spec');
+    expect(defaultResultKind('insight')).toBeNull();
+  });
+});
+
+describe('output schemas for T3 (--output-schema)', () => {
+  it('converts every result schema to JSON Schema within T3s size limit', () => {
+    for (const kind of RESULT_KINDS) {
+      const schema = outputJsonSchema(kind);
+      expect(schema.type, kind).toBe('object');
+      expect(JSON.stringify(schema).length, kind).toBeLessThan(T3_MAX_SCHEMA_CHARS);
+    }
+    // Fields with defaults are optional for the agent (io: 'input').
+    const implement = outputJsonSchema('implement') as { required?: string[] };
+    expect(implement.required).toContain('status');
+    expect(implement.required).not.toContain('changes');
+  });
+
+  it('leaves out regex patterns, which T3 refuses, but keeps properties named like keywords', () => {
+    for (const kind of RESULT_KINDS) expect(JSON.stringify(outputJsonSchema(kind)), kind).not.toMatch(/"pattern":"/);
+    expect(withoutPatterns({ type: 'object', properties: { pattern: { type: 'string', pattern: '^a' } } })).toEqual({ type: 'object', properties: { pattern: { type: 'string' } } });
+  });
+
+  // T3 compiles output schemas with Effect (runOutput.ts). Point T3_EFFECT_DIR at a folder holding
+  // T3's effect package (e.g. the t3code checkout after `pnpm install`) to check them the same way.
+  const effectDir = process.env.T3_EFFECT_DIR ?? path.resolve(import.meta.dirname, '../../../../t3code/node_modules');
+  it.skipIf(!fs.existsSync(path.join(effectDir, 'effect', 'package.json')))('compiles with the JSON Schema reader T3 uses', async () => {
+    const load = (m: string) => import(pathToFileURL(createRequire(path.join(effectDir, 'x.js')).resolve(m)).href);
+    const JsonSchema = await load('effect/JsonSchema');
+    const SchemaRepresentation = await load('effect/SchemaRepresentation');
+    for (const kind of RESULT_KINDS) {
+      expect(() => SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(outputJsonSchema(kind))), kind).not.toThrow();
+    }
+  });
+
+  it('writes the schema files once and leaves unchanged files alone', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ym-schemas-'));
+    const files = new OutputSchemaFiles(dir);
+    const file = files.path('review');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(outputJsonSchema('review'));
+    const mtime = fs.statSync(file).mtimeMs;
+    expect(new OutputSchemaFiles(dir).path('review')).toBe(file);
+    expect(fs.statSync(file).mtimeMs).toBe(mtime);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('prompt overrides written for the fenced result block', () => {
+  const old = [
+    '## Output',
+    'End your final message with exactly one block:',
+    '',
+    '```yardmaster-result',
+    '{ "status": "done | blocked" }',
+    '```',
+    'Leave out `options` unless status is `options`.',
+  ].join('\n');
+
+  it('are detected and stripped of the block', () => {
+    expect(hasFencedResult(old)).toBe(true);
+    const out = stripFencedResult(old);
+    expect(out).not.toMatch(/yardmaster-result|exactly one block/);
+    expect(out).toContain('Leave out `options` unless status is `options`.');
+    expect(out).toContain('t3_submit_output');
+    expect(stripFencedResult('## Output\nSubmit it.')).toBe('## Output\nSubmit it.');
+  });
+
+  it('are listed as outdated, and rendered without the block', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ym-prompts-'));
+    fs.writeFileSync(path.join(dir, 'review.md'), old);
+    fs.writeFileSync(path.join(dir, 'fix.md'), 'Fix it, then submit your result.');
+    const store = new PromptStore(dir);
+    expect(store.outdated()).toEqual(['review']);
+    expect(store.render('review', {})).not.toContain('yardmaster-result');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('the fake agent', () => {
+  it('submits a fenced result block from a scripted reply and keeps the prose', () => {
+    expect(splitFakeResult('Done.\n\n```yardmaster-result\n{"a":1}\n```')).toEqual({ prose: 'Done.', result: { value: { a: 1 } } });
+    expect(splitFakeResult('Done.')).toEqual({ prose: 'Done.' });
+    // T3 turns down text that isn't JSON, so nothing is submitted.
+    expect(splitFakeResult('x\n```yardmaster-result\n{ "a": \n```')).toEqual({ prose: 'x' });
   });
 });
 
@@ -100,7 +171,8 @@ describe('prompt rendering', () => {
     expect(out).toContain('## Task: Add <thing>');
     expect(out).toContain('- one\n- two');
     expect(out).toContain('- #3 Dep: did stuff');
-    expect(out).toContain('```yardmaster-result');
+    expect(out).toContain('t3_submit_output');
+    expect(out).not.toContain('yardmaster-result');
     expect(out).not.toMatch(/\n{3,}/);
   });
 
@@ -191,6 +263,56 @@ describe('CLI output parsing (docs/t3-cli-notes.md)', () => {
   });
 });
 
+describe('T3 0.1.13 surfaces', () => {
+  it('compares T3 versions against the minimum, counting pre-releases as their base version', () => {
+    expect(meetsMinT3Version('0.1.13')).toBe(true);
+    expect(meetsMinT3Version('v0.1.14-nightly.20261127.5332')).toBe(true);
+    expect(meetsMinT3Version('0.1.13-nightly.20261125.5245')).toBe(true);
+    expect(meetsMinT3Version('0.2.0')).toBe(true);
+    expect(meetsMinT3Version('1.0.0-preview.1')).toBe(true);
+    expect(meetsMinT3Version('0.1.12')).toBe(false);
+    expect(meetsMinT3Version('0.1.8-nightly.20261104.4165')).toBe(false);
+    expect(meetsMinT3Version('0.0.99')).toBe(false);
+    expect(meetsMinT3Version('fake')).toBeNull();
+    expect(isHealthy({ cliFound: true, serverReachable: true })).toBe(true);
+    expect(isHealthy({ cliFound: true, serverReachable: true, versionOk: true })).toBe(true);
+    expect(isHealthy({ cliFound: true, serverReachable: true, versionOk: false })).toBe(false);
+  });
+
+  it('reads submitted results out of a thread projection, oldest run first', () => {
+    const projection = {
+      thread: { id: 't1' },
+      runs: [
+        { id: 'run:2', ordinal: 2, status: 'completed', output: { value: { status: 'done' }, submittedAt: '2026-11-27T10:00:00.000Z' } },
+        { id: 'run:1', ordinal: 1, status: 'completed', output: { value: null, submittedAt: '2026-11-27T09:00:00.000Z' } },
+        { id: 'run:3', ordinal: 3, status: 'completed', outputSchema: { type: 'object' } },
+        null,
+      ],
+      messages: [{ text: 'ignored' }],
+    };
+    expect(normalizeRunOutputs(projection)).toEqual([
+      { runId: 'run:1', value: null, submittedAt: '2026-11-27T09:00:00.000Z' },
+      { runId: 'run:2', value: { status: 'done' }, submittedAt: '2026-11-27T10:00:00.000Z' },
+    ]);
+    expect(normalizeRunOutputs(null)).toEqual([]);
+  });
+
+  it('reads background work and thread-wait state from thread list items', () => {
+    const t = normalizeSummary({
+      threadId: 't1',
+      pendingBackgroundTasks: [{ taskId: 'bg1', kind: 'subagent', description: ' tests ', awaited: true }, { kind: 'command' }],
+      blockedOnThreadWait: true,
+      openPullRequestCount: 2,
+    });
+    expect(t.pendingBackgroundTasks).toEqual([{ taskId: 'bg1', kind: 'subagent', description: 'tests', awaited: true }]);
+    expect(t.blockedOnThreadWait).toBe(true);
+    expect(t.openPullRequestCount).toBe(2);
+    const old = normalizeSummary({ threadId: 't2' });
+    expect(old.pendingBackgroundTasks).toBeUndefined();
+    expect(old.blockedOnThreadWait).toBeUndefined();
+  });
+});
+
 describe('T3 model catalog (server.getConfig)', () => {
   // Trimmed from a real T3 0.1.8 config.
   const config = {
@@ -203,7 +325,17 @@ describe('T3 model catalog (server.getConfig)', () => {
         status: 'ready',
         models: [
           { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true },
-          { slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+          {
+            slug: 'claude-sonnet-5-5',
+            name: 'Claude Sonnet 5.5',
+            capabilities: {
+              optionDescriptors: [
+                { id: 'effort', label: 'Reasoning', type: 'select', options: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High', isDefault: true, description: 'Slower' }] },
+                { id: 'fastMode', label: 'Fast Mode', type: 'boolean' },
+                { id: 'future', label: 'Some new kind', type: 'slider' },
+              ],
+            },
+          },
           { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isLegacy: true },
           { name: 'no slug' },
         ],
@@ -221,9 +353,26 @@ describe('T3 model catalog (server.getConfig)', () => {
     expect(catalog.defaultProvider).toBe('claudeAgent');
     expect(catalog.providers.map((p) => p.id)).toEqual(['claudeAgent', 'pi']);
     expect(catalog.providers[0]!.models).toEqual([
-      { slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', isDefault: false, hidden: false },
-      { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true, hidden: false },
-      { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isDefault: false, hidden: true },
+      {
+        slug: 'claude-sonnet-5-5',
+        name: 'Claude Sonnet 5.5',
+        isDefault: false,
+        hidden: false,
+        options: [
+          {
+            id: 'effort',
+            label: 'Reasoning',
+            type: 'select',
+            choices: [
+              { id: 'low', label: 'Low', isDefault: false },
+              { id: 'high', label: 'High', description: 'Slower', isDefault: true },
+            ],
+          },
+          { id: 'fastMode', label: 'Fast Mode', type: 'boolean', choices: [] },
+        ],
+      },
+      { slug: 'claude-opus-5-5', name: 'Claude Opus 5.5', isDefault: true, hidden: false, options: [] },
+      { slug: 'claude-opus-4-8', name: 'Claude Opus 4.8', isDefault: false, hidden: true, options: [] },
     ]);
     expect(normalizeModelCatalog(null)).toEqual({ defaultProvider: null, providers: [] });
   });

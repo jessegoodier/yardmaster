@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { boards, plans, reviewFindings, runs, settings as settingsTable, taskDeps, tasks } from '../src/db/schema.ts';
 import { planDetailView } from '../src/db/views.ts';
@@ -164,6 +165,8 @@ describe('AI review loop (spec §5.6)', () => {
     const t = await startedTask();
     await h.finish(t.id, implDone());
     await h.finish(t.id, 'I reviewed it and it is fine.');
+    expect(h.task(t.id).stage).toBe('ai_review');
+    await h.answerResultRequest(h.openRun(t.id)!.threadId!, 'It is fine, really.');
     expect(h.task(t.id)).toMatchObject({ stage: 'human_review', stageReason: 'review_failed' });
     await runAction(h.ctx, t.id, 'rerun-review', {});
     expect(h.task(t.id)).toMatchObject({ stage: 'ai_review', reviewRound: 2 });
@@ -176,11 +179,37 @@ describe('AI review loop (spec §5.6)', () => {
     expect(h.task(t.id)).toMatchObject({ stage: 'human_review', stageReason: 'ai_review_skipped' });
   });
 
-  it('a missing result block still goes to AI review, flagged', async () => {
+  it('a run without a result is asked for it once, then still goes to AI review, flagged', async () => {
     h = await setup();
     const t = await startedTask();
-    await h.finish(t.id, 'finished, no block');
+    await h.finish(t.id, 'finished, no result');
+    expect(h.task(t.id).stage).toBe('implementing');
+    const run = h.runsOf(t.id).find((r) => r.kind === 'implement')!;
+    expect(run).toMatchObject({ status: 'active', outputNudged: true });
+    await h.answerResultRequest(run.threadId!, 'Still nothing to submit.');
     expect(h.task(t.id)).toMatchObject({ stage: 'ai_review', resultMissing: true });
+    // One request only: the second miss is final.
+    expect(h.fake.calls.filter((c) => c.op === 'send' && (c.args as { message: string }).message.includes('t3_submit_output'))).toHaveLength(1);
+  });
+
+  it('a result submitted after the request counts as the run result', async () => {
+    h = await setup();
+    const t = await startedTask();
+    await h.finish(t.id, 'finished, forgot to submit');
+    await h.answerResultRequest(h.openRun(t.id)!.threadId!, implDone('submitted late'));
+    expect(h.task(t.id)).toMatchObject({ stage: 'ai_review', resultMissing: false, lastSummary: 'submitted late' });
+  });
+
+  it('starts runs with the output schema of their kind', async () => {
+    h = await setup();
+    const t = await startedTask();
+    const start = h.fake.calls.find((c) => c.op === 'start')!.args as { outputSchemaPath?: string };
+    expect(start.outputSchemaPath).toMatch(/schemas[\\/]implement\.json$/);
+    expect(JSON.parse(fs.readFileSync(start.outputSchemaPath!, 'utf8')).type).toBe('object');
+    await h.finish(t.id, implDone());
+    const review = h.fake.calls.filter((c) => c.op === 'start').at(-1)!.args as { outputSchemaPath?: string };
+    expect(review.outputSchemaPath).toMatch(/schemas[\\/]review\.json$/);
+    expect(h.runsOf(t.id).map((r) => r.outputSchemaKind)).toEqual(['implement', 'review']);
   });
 });
 

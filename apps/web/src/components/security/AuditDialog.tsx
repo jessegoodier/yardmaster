@@ -183,7 +183,7 @@ function Form({
       </Field>
 
       <Field label="Model" htmlFor="audit-model">
-        <ModelSelect id="audit-model" provider={board.defaultProvider} value={model} onChange={setModel} noneLabel="The board's planner model" mode="change" />
+        <ModelSelect id="audit-model" provider={board.roleModels.roles.other?.provider ?? board.defaultProvider} value={model} onChange={setModel} noneLabel="The board's model for audits" mode="change" />
       </Field>
 
       {start.isError && <p className="rounded-md border border-destructive/35 bg-destructive/8 px-3 py-2 text-[12.5px] text-destructive">{errorMessage(start.error)}</p>}

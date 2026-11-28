@@ -5,7 +5,9 @@ import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { errorMessage } from '@/api/client';
 import { useCreatePlan } from '@/api/plans';
+import { useT3Models } from '@/api/settings';
 import { Field, NumberInput, SwitchRow } from '@/components/fields';
+import { roleOptionsText } from '@/components/ModelOptions';
 import { ModelSelect } from '@/components/ModelSelect';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -47,6 +49,7 @@ export function PlanComposerDialog({ open, onOpenChange, board, initialPrompt }:
 function Composer({ board, initialPrompt, onDone }: { board: BoardView; initialPrompt?: string; onDone: () => void }) {
   const navigate = useNavigate();
   const create = useCreatePlan(board.id);
+  const catalog = useT3Models().data;
   const [draft, setDraft] = useState<Draft>(() => ({
     ...EMPTY,
     ...readJson<Partial<Draft>>(draftKey(board.id), {}),
@@ -127,13 +130,17 @@ function Composer({ board, initialPrompt, onDone }: { board: BoardView; initialP
       />
 
       <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-        <Field label="Planner model" htmlFor="pc-model">
+        <Field
+          label="Planner model"
+          htmlFor="pc-model"
+          hint={draft.plannerModel ? 'A model picked here runs without the planner options.' : `Planner options: ${roleOptionsText(board, 'planner', catalog)}`}
+        >
           <ModelSelect
             id="pc-model"
             mode="change"
-            provider={board.defaultProvider}
+            provider={board.roleModels.roles.planner?.provider ?? board.defaultProvider}
             value={draft.plannerModel || null}
-            noneLabel="Board default"
+            noneLabel="Board's planner model"
             onChange={(v) => set('plannerModel', v ?? '')}
           />
         </Field>

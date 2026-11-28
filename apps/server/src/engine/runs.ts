@@ -6,7 +6,7 @@
 //   3. call T3 (start or send),
 //   4. link the thread / mark the run active, or recover (marker lookup / latestRunId check).
 // A crash between 2 and 4 leaves a `starting` run that recoverStartingRun() resolves on boot.
-import { ImplementResult, runOrdinal, type RunKind, type TaskEvent, type ThreadRole } from '@yardmaster/shared';
+import { ImplementResult, runOrdinal, type ResultKind, type RunKind, type TaskEvent, type ThreadRole } from '@yardmaster/shared';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
   boards,
@@ -34,8 +34,12 @@ import { emitSecurityAudit } from '../security/service.ts';
 import { emitKnowledgeBuild, emitKnowledgeChanged, knowledgeFor } from '../knowledge/service.ts';
 import { addEvent, AppError, emitBoard, emitIdeaBatch, emitInsightChat, emitInsightMessage, emitPlan, emitTask, type DbOrTx, type EngineContext } from './context.ts';
 import { chosenDesign, designDir, nextDesignRound } from './designs.ts';
+import { defaultResultKind } from './outputSchemas.ts';
 import { screenshotDir } from './screenshots.ts';
+import { applyThreadModel, launchOptions, modelFor } from './models.ts';
 import { transition, type TaskPatch } from './transitions.ts';
+
+export { modelFor };
 
 const log = childLog('runs');
 
@@ -60,6 +64,8 @@ export interface NewRun {
   startItemCount?: number | null;
   /** A run Yardmaster did not start, adopted already running (Insights: the agent continuing on its own). */
   adopted?: { t3RunId: string | null };
+  /** The result the run must return through `t3_submit_output`; by default the one its kind returns. */
+  outputSchemaKind?: ResultKind | null;
 }
 
 export function insertRun(tx: DbOrTx, r: NewRun): RunRow {
@@ -84,12 +90,20 @@ export function insertRun(tx: DbOrTx, r: NewRun): RunRow {
     resultRaw: null,
     resultJson: null,
     error: null,
+    errorKind: null,
+    outputSchemaKind: r.outputSchemaKind !== undefined ? r.outputSchemaKind : r.adopted ? null : defaultResultKind(r.kind),
+    outputNudged: false,
     startedAt: nowIso(),
     finishedAt: null,
   };
   tx.insert(runs).values(row).run();
   addEvent(tx, { boardId: r.boardId, taskId: r.taskId, planId: r.planId, runId: row.id, type: 'run_created', payload: { kind: r.kind, round: r.round ?? null, role: r.threadRole } });
   return row;
+}
+
+/** The schema file the run's result must match, or null for runs that answer in prose. */
+export function outputSchemaPath(ctx: EngineContext, run: Pick<RunRow, 'outputSchemaKind'>): string | null {
+  return run.outputSchemaKind ? ctx.outputSchemas.path(run.outputSchemaKind) : null;
 }
 
 function getRun(ctx: EngineContext, id: string): RunRow {
@@ -109,7 +123,8 @@ export async function launchRun(ctx: EngineContext, runId: string): Promise<void
     if (run.status !== 'starting') return;
     if (run.launch && !run.threadId) {
       try {
-        const res = await ctx.t3.startThread({ ...run.launch, message: run.promptText });
+        const options = await launchOptions(ctx, run, run.launch);
+        const res = await ctx.t3.startThread({ ...run.launch, options, message: run.promptText, outputSchemaPath: outputSchemaPath(ctx, run) });
         await linkThread(ctx, run, res.threadId, res.runId ?? null, res.link ?? null);
       } catch (err) {
         log.warn({ runId, err: errorMessage(err) }, 'thread start failed; looking for the marker');
@@ -118,7 +133,8 @@ export async function launchRun(ctx: EngineContext, runId: string): Promise<void
       }
     } else if (run.threadId) {
       try {
-        const res = await ctx.t3.send(run.threadId, run.promptText);
+        await applyThreadModel(ctx, run);
+        const res = await ctx.t3.send(run.threadId, run.promptText, { outputSchemaPath: outputSchemaPath(ctx, run) });
         markActive(ctx, run, res.runId ?? null);
       } catch (err) {
         log.warn({ runId, err: errorMessage(err) }, 'send failed; checking latestRunId');
@@ -462,17 +478,6 @@ export function threadMissing(ctx: EngineContext, run: RunRow) {
 // Prompt building
 // ---------------------------------------------------------------------------
 
-export function modelFor(board: BoardRow, task: TaskRow | null, role: ThreadRole, plannerModel?: string | null) {
-  // Insights, Ideas, imports, security audits and knowledge builds read the codebase the way the planner does.
-  if (role === 'plan' || role === 'insight' || role === 'ideas' || role === 'import' || role === 'security' || role === 'knowledge') {
-    return { provider: board.defaultProvider, model: plannerModel || board.plannerModel || board.defaultModel };
-  }
-  if (role === 'review') return { provider: board.defaultProvider, model: board.reviewerModel || board.defaultModel };
-  const provider = task?.providerOverride || board.defaultProvider;
-  // The board's model belongs to the board's provider: a task moved to another one runs that provider's default.
-  return { provider, model: task?.modelOverride || (provider === board.defaultProvider ? board.defaultModel : null) };
-}
-
 function depsForPrompt(ctx: EngineContext, task: TaskRow) {
   const rows = ctx.db
     .select({ num: tasks.number, title: tasks.title, summary: tasks.lastSummary })
@@ -559,7 +564,7 @@ export async function startTaskThread(
   const task = { ...task0, attempt };
   const branch = taskBranchName(board.slug, task.number, task.title, attempt);
   const promptText = implementPrompt(ctx, board, task, branch);
-  const { provider, model } = modelFor(board, task, 'task');
+  const { provider, model, options } = modelFor(board, task, 'task');
   let runId = '';
   const r = transition(ctx, taskId, { type: eventType }, {
     actor,
@@ -599,6 +604,7 @@ export async function startTaskThread(
           title: taskTitle(board, task),
           provider,
           model,
+          options,
           worktree: { baseRef: board.baseBranch, branch },
         },
       }).id;
@@ -702,7 +708,7 @@ export function reviewRunFor(ctx: EngineContext, board: BoardRow, task: TaskRow)
     securityReview: board.securityReview ? { brief: board.securityBrief.trim() } : null,
     knowledge: knowledgeFor(ctx, board, taskFocus(task), 'task'),
   });
-  const { provider, model } = modelFor(board, task, 'review');
+  const { provider, model, options } = modelFor(board, task, 'review');
   return {
     boardId: board.id,
     taskId: task.id,
@@ -711,7 +717,7 @@ export function reviewRunFor(ctx: EngineContext, board: BoardRow, task: TaskRow)
     round,
     promptText,
     marker: reviewMarker(board.short, task.number, round),
-    launch: { project: board.projectPath, title: reviewTitle(board, task, round), provider, model },
+    launch: { project: board.projectPath, title: reviewTitle(board, task, round), provider, model, options },
   };
 }
 

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
+  AuditResult,
+  IdeasResult,
+  ImplementResult,
+  ImportResult,
+  KnowledgeResult,
+  MarketingResult,
+  ReviewResult,
+  SpecResult,
   boardOverview,
   columnFor,
   computeWaves,
@@ -225,7 +234,7 @@ function tv(p: Partial<TaskView> = {}): TaskView {
     priority: 'medium', touches: [], position: n, stage: 'ready', stageReason: null, attention: null, column: 'ready',
     threadId: null, threadLink: null, branch: null, worktreePath: null, fixRound: 0, reviewRound: 0, reviewScore: null,
     reviewScoreReason: null, skipAiReview: false, runNext: false, providerOverride: null, modelOverride: null, lastSummary: null,
-    lastMessage: null, resultMissing: false, prUrl: null, lastThreadStatus: null, lastActivityAt: null, startedAt: null,
+    lastMessage: null, failureKind: null, openPullRequests: 0, resultMissing: false, prUrl: null, lastThreadStatus: null, lastActivityAt: null, startedAt: null,
     completedAt: null, activitySinceReview: false, deps: [], blockedBy: [], waitingOn: [], activeRun: null,
     findings: { open: {}, total: 0 }, design: null, diffStat: null, quietMinutes: null,
     createdAt: new Date(2026, 10, 5, 9).toISOString(), updatedAt: new Date(2026, 10, 5, 9).toISOString(),
@@ -314,5 +323,57 @@ describe('boardOverview', () => {
     expect(median([])).toBeNull();
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe('result JSON Schemas (T3 --output-schema)', () => {
+  const schemas = {
+    plan: PlanResult,
+    spec: SpecResult,
+    implement: ImplementResult,
+    review: ReviewResult,
+    ideas: IdeasResult,
+    marketing: MarketingResult,
+    import: ImportResult,
+    knowledge: KnowledgeResult,
+    audit: AuditResult,
+  };
+  const MAX_SCHEMA_CHARS = 32_000; // T3's limit
+
+  // Every property and every object in the schema should carry a description, so the agent sees it.
+  const missing = (node: unknown, path: string, out: string[]): string[] => {
+    if (Array.isArray(node)) node.forEach((n, i) => missing(n, `${path}[${i}]`, out));
+    else if (node && typeof node === 'object') {
+      const o = node as Record<string, unknown>;
+      if (o.properties && typeof o.properties === 'object') {
+        if (!o.description && path) out.push(`${path} (object)`);
+        for (const [k, v] of Object.entries(o.properties)) {
+          if (!(v as { description?: string }).description) out.push(`${path}.${k}`);
+          missing(v, `${path}.${k}`, out);
+        }
+      } else for (const [k, v] of Object.entries(o)) missing(v, `${path}.${k}`, out);
+    }
+    return out;
+  };
+
+  for (const [kind, schema] of Object.entries(schemas)) {
+    it(`${kind}: converts, fits in 32,000 chars and describes every field`, () => {
+      const json = z.toJSONSchema(schema, { io: 'input' });
+      const size = JSON.stringify(json).length;
+      expect(size).toBeLessThan(MAX_SCHEMA_CHARS);
+      expect(missing(json, '', [])).toEqual([]);
+    });
+  }
+
+  it('descriptions survive defaults, transforms, pipes and refinements', () => {
+    const props = (kind: keyof typeof schemas) =>
+      (z.toJSONSchema(schemas[kind], { io: 'input' }) as { properties: Record<string, { description?: string }> }).properties;
+    expect(props('plan').tasks?.description).toBeTruthy();
+    expect(props('implement').tldr?.description).toContain('human reviewer');
+    expect(props('review').humanReview?.description).toContain('1-10');
+    expect(props('knowledge').digest?.description).toContain('350 words');
+    expect(props('audit').findings?.description).toContain('most severe');
+    const planTask = JSON.stringify(z.toJSONSchema(PlanResult, { io: 'input' }));
+    expect(planTask).toContain('Imperative, under 70 characters.');
   });
 });

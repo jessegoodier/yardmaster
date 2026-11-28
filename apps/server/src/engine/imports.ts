@@ -12,7 +12,7 @@ import { prStateOf, prUrlOf, type ThreadDetail, type ThreadMessage, type ThreadS
 import { errorMessage, importMarker, newId, nowIso } from '../util.ts';
 import { addEvent, AppError, emitBoard, getBoardOrThrow, type EngineContext } from './context.ts';
 import { openTasksText } from './insights.ts';
-import { parseImportResult } from './results.ts';
+import { parseImportResult, type SubmittedResult } from './results.ts';
 import { failImportRun, finishRun, importOfRun, insertRun, launchRun, modelFor, requireHealthy } from './runs.ts';
 import { knowledgeFor } from '../knowledge/service.ts';
 
@@ -267,7 +267,7 @@ export async function gatherImport(ctx: EngineContext, importId: string): Promis
       return failImport(ctx, importId, `Could not read the project's threads from T3: ${errorMessage(err)}`);
     }
     const promptText = importPrompt(ctx, board, picked, threads.read, threads.unread);
-    const { provider, model } = modelFor(board, null, 'import');
+    const { provider, model, options } = modelFor(board, null, 'import');
     const marker = importMarker(board.short, imp.number);
     let runId = '';
     ctx.db.transaction((tx) => {
@@ -277,7 +277,7 @@ export async function gatherImport(ctx: EngineContext, importId: string): Promis
         threadRole: 'import',
         promptText,
         marker,
-        launch: { project: board.projectPath, title: `Import #${imp.number}: what ${board.name} is and where it stands ${marker}`, provider, model },
+        launch: { project: board.projectPath, title: `Import #${imp.number}: what ${board.name} is and where it stands ${marker}`, provider, model, options },
       }).id;
       tx.update(projectImports)
         .set({ status: 'running', runId, threadCount: picked.total, threadsRead: threads.read.length, updatedAt: nowIso() })
@@ -333,7 +333,7 @@ export function importAttention(ctx: EngineContext, run: RunRow, waiting: boolea
 export async function finalizeImport(
   ctx: EngineContext,
   run: RunRow,
-  o: { texts: string[]; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
+  o: { texts: string[]; submitted: SubmittedResult; runStatus: RunStatus; threadStatus: string; threadId: string; latestRunId: string | null },
 ): Promise<void> {
   const imp = importOfRun(ctx, run.id);
   if (!imp || !OPEN.includes(imp.status)) return finishRun(ctx.db, run.id, { status: o.runStatus });
@@ -342,7 +342,7 @@ export async function finalizeImport(
 
   if (o.runStatus !== 'completed') return fail(`The agent's run ended ${o.threadStatus.replace('_', ' ')}.`);
 
-  const parsed = parseImportResult(o.texts);
+  const parsed = parseImportResult(o.submitted);
   if (parsed.ok) {
     const board = getBoardOrThrow(ctx, imp.boardId);
     const now = nowIso();

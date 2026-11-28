@@ -5,7 +5,7 @@ import { Markdown } from '@/components/Markdown';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Elapsed } from '@/components/tasks/StatusLine';
 import { describeEvent } from '@/lib/events';
-import { RUN_KIND_LABELS } from '@/lib/stage';
+import { ERROR_KIND_LABELS, RUN_KIND_LABELS } from '@/lib/stage';
 import { absoluteTime, formatDuration, relativeTime, toMs } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -104,6 +104,9 @@ function RunItem({ run }: { run: RunView }) {
         {run.summary && <Markdown className="mt-2 text-[13px]">{run.summary}</Markdown>}
         {run.error && (
           <p className="mt-2 rounded border border-destructive/30 bg-destructive/8 px-2 py-1 font-mono text-[11.5px] whitespace-pre-wrap text-destructive">
+            {run.errorKind && ERROR_KIND_LABELS[run.errorKind] && (
+              <span className="mb-0.5 block font-sans font-medium">{ERROR_KIND_LABELS[run.errorKind]}</span>
+            )}
             {run.error}
           </p>
         )}

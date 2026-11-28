@@ -54,7 +54,9 @@ async function main() {
     engine.stop();
     server.close();
     db.$client.close();
-    process.exit(0);
+    // Revoke the reused T3 session, but don't hang on it: it expires by itself within 5 minutes.
+    const revoked = t3 instanceof CliT3Client ? t3.dispose() : Promise.resolve();
+    void Promise.race([revoked, new Promise((r) => setTimeout(r, 2000))]).finally(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

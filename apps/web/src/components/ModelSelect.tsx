@@ -99,3 +99,9 @@ function TextFallback({ value, onChange, noneLabel, mode, size, disabled, id, cl
     />
   );
 }
+
+/** The catalog entry a provider and model resolve to: T3's default provider and the provider's default model fill in for null. */
+export function resolveModel(catalog: T3ModelCatalogView | undefined, provider: string | null, model: string | null): T3ModelView | undefined {
+  const models = catalog && modelsOf(catalog, provider);
+  return model ? models?.find((m) => m.slug === model) : (models?.find((m) => m.isDefault) ?? models?.[0]);
+}

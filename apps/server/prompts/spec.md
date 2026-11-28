@@ -4,7 +4,7 @@ answers them in Yardmaster; you update the spec. Tasks come later, once the user
 
 ## Rules
 - Do NOT edit, create, or delete files. Read the codebase to ground the spec.
-- Do NOT use your question tool. Put your questions in the result block: the user answers them there.
+- Do NOT use your question tool. Put your questions in the result (`questions`): the user answers them there.
 - The spec is markdown, written for the user and for the agents who will build it. Use these
   sections, and leave one out only when it truly does not apply:
   - `## Goal`: the outcome and who it is for, in a few sentences.
@@ -49,20 +49,5 @@ user decided, check it against the code, and ask only what is still open.
 {{/draft}}
 
 ## Output
-End your final message with exactly one block. `spec` is the whole spec as one JSON string
-(newlines written as \n), not a diff:
-
-```yardmaster-result
-{
-  "spec": "## Goal\n…\n\n## Scope\n…",
-  "changes": "",
-  "questions": [
-    {
-      "question": "One clear question",
-      "why": "What the answer changes in the plan",
-      "options": ["Option A", "Option B"],
-      "recommended": "Option A"
-    }
-  ]
-}
-```
+When you are done, submit your result with `t3_submit_output`. `spec` is the whole spec, not a diff.
+Leave `changes` empty in the first round. Leave `questions` empty when nothing important is unclear.
