@@ -69,9 +69,9 @@ export class PromptStore {
   load(name: TemplateName): string {
     if (this.overrideDir) {
       const o = path.join(this.overrideDir, `${name}.md`);
-      if (fs.existsSync(o)) return stripFencedResult(fs.readFileSync(o, 'utf8'));
+      if (fs.existsSync(o)) return stripFencedResult(lf(fs.readFileSync(o, 'utf8')));
     }
-    return fs.readFileSync(path.join(this.builtinDir, `${name}.md`), 'utf8');
+    return lf(fs.readFileSync(path.join(this.builtinDir, `${name}.md`), 'utf8'));
   }
 
   render(name: TemplateName, view: Record<string, unknown>): string {
@@ -80,6 +80,9 @@ export class PromptStore {
     );
   }
 }
+
+/** Templates are sent with LF line ends, whatever git (core.autocrlf) or an editor wrote. */
+const lf = (s: string) => s.replace(/\r\n?/g, '\n');
 
 // t3board-result: the name before the rename.
 const FENCED_RESULT_RE = /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:yardmaster|t3board)-result[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/gi;

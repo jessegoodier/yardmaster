@@ -425,9 +425,11 @@ describe('ProjectRunManager', () => {
     }
     expect(tree.length).toBeGreaterThanOrEqual(minTree);
 
-    // The crash: every process above server.js dies, and server.js lives on with no parent.
+    // The crash: the processes above server.js die, and server.js lives on with no parent. On Windows
+    // the tree can hold more than those three (console hosts), so only the first two go.
     const saved = fs.readFileSync(file, 'utf8');
-    for (const p of tree.slice(0, -1)) process.kill(p.pid);
+    const ancestors = process.platform === 'win32' ? 2 : tree.length - 1;
+    for (const p of tree.slice(0, ancestors)) process.kill(p.pid);
     await new Promise((r) => setTimeout(r, 300));
     expect(await (await fetch(v.url!)).text()).toBe('hello from deep');
 
