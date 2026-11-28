@@ -1,0 +1,16 @@
+apps/server/src/t3/launcher.ts
+  h_cca6aa2712613d 62-101,104-105
+apps/server/src/unit.test.ts
+  h_cca6aa2712613d 12,253-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ed28b0d71435b73bf487ef3e7b63fb2f86a9a455",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
