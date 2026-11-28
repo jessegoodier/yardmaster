@@ -6,8 +6,8 @@ needs input, and finishes with a human review and merge. The full spec is in [`S
 
 Yardmaster never runs agents itself: everything goes through the `t3` CLI of a running T3 Code app.
 
-> **Status:** early and experimental. Built and tested on Windows only; the macOS and Linux code paths exist but
-> haven't been run. This is an independent project, not affiliated with T3 Code or its authors.
+> **Status:** early and experimental. Built on Windows; tested on Windows and on macOS (T3 Code 0.1.13). The Linux
+> code paths exist but haven't been run. This is an independent project, not affiliated with T3 Code or its authors.
 
 ![The board: tasks move from Backlog through Running, Needs Input and AI Review to Human Review and Done](docs/screenshots/board.png)
 
@@ -15,7 +15,8 @@ Yardmaster never runs agents itself: everything goes through the `t3` CLI of a r
 
 - Node 22+ and pnpm 10
 - git
-- T3 Code desktop app running (the CLI talks to it). On Windows the CLI launcher is `~/.t3/bin/t3.cmd`.
+- T3 Code desktop app running (the CLI talks to it). On Windows the CLI launcher is `~/.t3/bin/t3.cmd`;
+  on macOS `t3` is taken from PATH, else from `~/.t3/bin/t3`.
 - A C++ toolchain: `better-sqlite3` compiles on install (on Windows, Visual Studio with "Desktop development
   with C++"). With Visual Studio 2026, pnpm 10's bundled node-gyp doesn't find it: install `node-gyp@12.1` or
   newer and set `npm_config_node_gyp` to its `bin/node-gyp.js` before `pnpm install`.

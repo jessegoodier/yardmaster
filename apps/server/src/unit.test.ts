@@ -9,7 +9,7 @@ import { defaultResultKind, OutputSchemaFiles, outputJsonSchema, T3_MAX_SCHEMA_C
 import { parseImplementResult, parsePlanResult, parseReviewResult } from './engine/results.ts';
 import { hasFencedResult, PromptStore, renderTemplate, stripFencedResult, TEMPLATE_NAMES } from './engine/prompts.ts';
 import { splitFakeResult } from './t3/FakeT3Client.ts';
-import { buildArgs, parseT3Cmd, SAFE_ARG, type Launcher } from './t3/launcher.ts';
+import { buildArgs, findOnPath, parseT3Cmd, resolveLauncher, SAFE_ARG, type Launcher } from './t3/launcher.ts';
 import { parseStartOutput } from './t3/CliT3Client.ts';
 import { normalizeModelCatalog, normalizeRunOutputs, normalizeSummary, prUrlOf, prStateOf, resolveModelSelection } from './t3/T3Client.ts';
 import { isHealthy } from './t3/health.ts';
@@ -247,6 +247,38 @@ describe('t3.cmd launcher parsing', () => {
   it('direct mode passes args through untouched', () => {
     const l: Launcher = { kind: 'direct', command: 'x.exe', prefixArgs: ['bin.mjs'], env: {}, cliPath: 't3.cmd' };
     expect(buildArgs(l, ['--title', '#1 a & b'])).toEqual(['bin.mjs', '--title', '#1 a & b']);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('t3 launcher on macOS and Linux', () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ym-launcher-')));
+  const exe = (p: string) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '#!/bin/sh\n', { mode: 0o755 });
+    return p;
+  };
+  const t3Home = path.join(tmp, '.t3');
+  const bundled = exe(path.join(t3Home, 'bin', 't3'));
+  const onPath = exe(path.join(tmp, 'local-bin', 't3'));
+  fs.writeFileSync(path.join(tmp, 'plain-bin-t3'), 'not executable', { mode: 0o644 });
+
+  it('takes t3 from PATH first', () => {
+    const pathEnv = [path.join(tmp, 'missing'), path.dirname(onPath)].join(path.delimiter);
+    expect(findOnPath('t3', pathEnv)).toBe(onPath);
+    expect(resolveLauncher({ t3Home, pathEnv })).toMatchObject({ kind: 'direct', command: onPath, cliPath: onPath, prefixArgs: [] });
+  });
+
+  it('falls back to the launcher in ~/.t3/bin when PATH lacks t3 (apps started outside a login shell)', () => {
+    expect(resolveLauncher({ t3Home, pathEnv: '/usr/bin:/bin' })).toMatchObject({ kind: 'direct', command: bundled });
+  });
+
+  it('reports a missing CLI instead of claiming it was found', () => {
+    expect(() => resolveLauncher({ t3Home: path.join(tmp, 'nope'), pathEnv: '/usr/bin:/bin' })).toThrow(/not found on PATH or at/);
+    expect(() => resolveLauncher({ t3Home, cliPath: path.join(tmp, 'plain-bin-t3'), pathEnv: '' })).toThrow(/not found at/);
+  });
+
+  it('uses an explicit CLI path from Settings as given', () => {
+    expect(resolveLauncher({ t3Home, cliPath: onPath, pathEnv: '' }).command).toBe(onPath);
   });
 });
 
