@@ -1,0 +1,18 @@
+README.md
+  h_cca6aa2712613d 31-35
+package.json
+  h_cca6aa2712613d 12
+scripts/dev.mjs
+  h_cca6aa2712613d 1-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ddaeb64310be3308957f2ee829845743de10851",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
