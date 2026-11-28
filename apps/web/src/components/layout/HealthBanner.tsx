@@ -5,7 +5,7 @@ import { useStreamStatus } from '@/api/stream';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 
-/** Red banner when T3 Code isn't reachable; amber when our own server is. */
+/** Red banner when T3 Code isn't reachable or is too old; amber when our own server isn't reachable. */
 export function HealthBanner() {
   const health = useHealth();
   const stream = useStreamStatus();
@@ -25,7 +25,22 @@ export function HealthBanner() {
   }
 
   const h = health.data;
-  if (!h || (h.cliFound && h.serverReachable)) return null;
+  if (!h || (h.cliFound && h.serverReachable && h.versionOk !== false)) return null;
+  if (h.cliFound && h.serverReachable) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-destructive/30 bg-destructive/12 px-4 py-1.5 text-xs">
+        <TriangleExclamationPoint className="size-3.5 shrink-0 text-destructive" />
+        <span className="font-medium text-destructive">
+          Yardmaster needs T3 Code {h.minVersion ?? 'a newer version'} or newer{h.version ? ` (this is ${h.version})` : ''}.
+        </span>
+        <span className="min-w-0 truncate text-muted-foreground">Update T3 Code, then check again. Auto-run is paused until then.</span>
+        <Button variant="ghost" size="xs" className="ml-auto" onClick={() => test.mutate()} disabled={test.isPending}>
+          {test.isPending ? <Spinner className="size-3" /> : <RefreshCw />}
+          Check again
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-destructive/30 bg-destructive/12 px-4 py-1.5 text-xs">
       <TriangleExclamationPoint className="size-3.5 shrink-0 text-destructive" />

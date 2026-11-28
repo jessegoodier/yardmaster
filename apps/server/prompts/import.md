@@ -54,16 +54,5 @@ threads are left out.{{/unlisted}} Yardmaster's own review threads are left out.
 {{/threadCount}}
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "summary": "1-2 sentences for the board: what the project is and where it stands",
-  "about": "Markdown: what the project is and who it is for; the stack; how the code is laid out (main folders and what lives where); how to run and test it; conventions the threads settled on",
-  "state": "Markdown: what is done and works; what is half-done or in flight (name the branch or thread); known bugs and gaps; decisions still open",
-  "nextSteps": ["Imperative, one line: a next piece of work the threads and the code point to"]
-}
-```
-
-- `nextSteps`: up to 10, most useful first. Each one task-sized or a little bigger; the user may
-  turn them into a plan.
+When you are done, submit your result with `t3_submit_output`. `nextSteps`: up to 10, most useful first. Each one
+task-sized or a little bigger; the user may turn them into a plan.

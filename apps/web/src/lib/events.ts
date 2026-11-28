@@ -63,6 +63,8 @@ const TYPE_TEXT: Record<string, string> = {
   attention_cleared: 'agent resumed',
   external_activity: 'agent activity outside Yardmaster',
   background_wait: 'turn ended, waiting on background work',
+  auto_run_paused: 'auto-run paused (usage limit or sign-in)',
+  run_retried: 'agent crashed, resumed it once',
   threads_settled: 'T3 threads settled',
   plan_created: 'plan created',
   plan_version: 'new plan version',

@@ -1,2 +1,2 @@
 Your plan output could not be used: {{errors}}.
-Reply again with ONLY the corrected ```yardmaster-result``` block. Do not change anything else.
+Submit a corrected result with `t3_submit_output`. Do not redo the work.

@@ -7,5 +7,5 @@ Fix every blocker and major finding; address minor ones if cheap. Commit the fix
   {{#suggestion}}Suggested: {{suggestion}}{{/suggestion}}
 {{/findings}}
 
-End with the same ```yardmaster-result``` block format as before; its `tldr` covers the whole task, not just
+When you finish, submit your result with `t3_submit_output`, as before; its `tldr` covers the whole task, not just
 this round. If you saved screenshots and changed what they show, replace them.

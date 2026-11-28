@@ -19,6 +19,7 @@ import { planPath, planTitle } from '@/components/plans/model';
 import { DepsPicker } from '@/components/DepsPicker';
 import { CommitInput } from '@/components/fields';
 import { Markdown } from '@/components/Markdown';
+import { describeOptions, roleModelOf, roleOptionsText } from '@/components/ModelOptions';
 import { ModelSelect, modelsOf, ProviderSelect } from '@/components/ModelSelect';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
@@ -377,6 +378,8 @@ export function OverviewTab({ task, board, tasks }: { task: TaskDetailView | Tas
               onChange={(modelOverride) => save({ modelOverride })}
             />
           </dd>
+          <dt className="text-xs text-muted-foreground">Model options</dt>
+          <dd className="text-xs text-muted-foreground">{optionsText(board, task, catalog)}</dd>
           <dt className="text-xs text-muted-foreground">Skip AI review</dt>
           <dd className="flex items-center gap-2">
             <Switch
@@ -390,4 +393,14 @@ export function OverviewTab({ task, board, tasks }: { task: TaskDetailView | Tas
       </section>
     </div>
   );
+}
+
+/** The options this task's implementer runs with (read-only here; they are set per role in the board settings). */
+function optionsText(board: BoardView, task: TaskView, catalog: ReturnType<typeof useT3Models>['data']): string {
+  // A task's own model runs without options: they were chosen for the role's model.
+  if (task.providerOverride || task.modelOverride) return 'None (this task has its own model)';
+  const { escalation } = board.roleModels;
+  const fix = escalation ? describeOptions(roleModelOf(board, 'fixer', catalog), escalation.options) : [];
+  const own = roleOptionsText(board, 'implementer', catalog);
+  return fix.length ? `${own} · Fix round ${escalation!.fromFixRound}+: ${fix.join(' · ')}` : own;
 }

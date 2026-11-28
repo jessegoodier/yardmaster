@@ -80,7 +80,9 @@ Big prompt ──► Planner thread ──► Proposed tasks ──► (you edit
 ## 4. T3 Code integration surface (verified on this machine)
 
 ### 4.1 Environment facts
-- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel).
+- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel). Rechecked against `0.1.13`
+  on 2026-11-27: still compatible. What 0.1.13 added and how Yardmaster will use it is in
+  `docs/t3-cli-notes.md` and `docs/plans/t3-0.1.13-features.md`.
 - **CLI launcher:** `~/.t3/bin/t3.cmd`. It runs `T3 Code (Nightly).exe` with `ELECTRON_RUN_AS_NODE=1` and `resources\server.asar\apps\server\dist\bin.mjs`.
 - **Server runtime info:** `~/.t3/userdata/server-runtime.json` holds `{ pid, host, port: 3773, origin: "http://127.0.0.1:3773", serverVersion }`.
 - **CLI speed:** `t3 thread list --json` took **~0.67s** wall time. Polling every 2–3s is fine; polling every 200ms is not.
@@ -416,9 +418,10 @@ Each tick, for every board with tracked threads:
    - **Attention** means status `waiting` or `pendingRequestCount > 0`.
 4. **When a run finishes:**
    - Take the assistant messages whose `runId` equals the finished run's ID. If the CLI only gives the latest N messages, ask for more until all of that run's messages are in.
-   - Extract the **last** `yardmaster-result` block (§9.1), check it with zod, and store `resultRaw` and `resultJson`.
+   - Read the result the run submitted with `t3_submit_output` (§9.1) from T3's thread projection, check it with zod, and store `resultRaw` and `resultJson`.
    - Send the matching event (`run.done`, `run.blocked`, `run.failed`, `review.pass`, `review.changes` and so on) to `transition()`.
-   - If the result block is missing or invalid:
+   - If the result is missing or invalid:
+     - **Implement-type and review runs with no result:** send `output-missing.md` once, with the same schema, and wait for that turn.
      - **Implement-type runs:** treat as `run.done` with `resultMissing = true`. The reviewer still checks the work, and the card shows "no structured result".
      - **Review runs:** treat as `review.failed`.
      - **Plan runs:** send the correction message once (§5.2).
@@ -426,7 +429,7 @@ Each tick, for every board with tracked threads:
 6. **Send** SSE events for every changed task or plan, and notifications (§12).
 
 **Runs started outside the app:** if you chat with a task thread directly in T3, new runs appear that Yardmaster didn't start.
-- While the task is in `implementing`: any finished run counts (the last result block wins).
+- While the task is in `implementing`: any finished run counts (the last submitted result wins).
 - While it is in `human_review`, `done` or `failed`: the stage doesn't change, but the card shows **"agent activity since review"** and the diff is re-read.
 
 **Startup:** the reconciler runs at once on boot, before the scheduler, and matches orphan threads by their title marker (§15.3).
@@ -437,9 +440,15 @@ Each tick, for every board with tracked threads:
 
 Prompt templates live in `apps/server/prompts/*.md` and use Mustache-style `{{vars}}`. Users can override them in `<dataDir>/prompts/*.md`, which takes priority. Every prompt ends with the **result contract**.
 
-### 9.1 The result block
+### 9.1 The result
 
-Agents end their final message with exactly one fenced block whose language tag is `yardmaster-result`:
+> **Since T3 Code 0.1.13:** every run is started (or sent) with `--output-schema <file>`, a JSON Schema generated
+> from the zod result schemas (`apps/server/src/engine/outputSchemas.ts`, without regex patterns, which T3
+> refuses). T3 adds the schema to the prompt; the agent submits the JSON with `t3_submit_output`, and T3 checks it
+> before accepting it. The fenced block below is the older mechanism: the shapes are unchanged, but agents no
+> longer write the block. See `docs/plans/t3-0.1.13-features.md`.
+
+Before 0.1.13, agents ended their final message with exactly one fenced block whose language tag is `yardmaster-result`:
 
 ````
 ```yardmaster-result
@@ -775,7 +784,8 @@ engine/
   runs.ts              startImplementRun, sendTaskMessage, startReview, startPlanner
   reconciler.ts        polling loop (§8)
   scheduler.ts         auto-run (§7)
-  results.ts           result block extraction + zod validation
+  results.ts           zod validation of submitted results
+  outputSchemas.ts     JSON Schema files for --output-schema
   prompts.ts           template loading/rendering
 git/
   git.ts               diff/stat/status/merge helpers (execa, no shell)

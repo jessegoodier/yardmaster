@@ -98,6 +98,18 @@ export async function setup(o: { board?: Partial<CreateBoardBody> } = {}) {
       fake.finishRun(run.threadId, text, status);
       await h.tick();
     },
+    /**
+     * A task or review run that ended without a result gets one follow-up asking for it: checks it was
+     * sent with the schema, then ends that turn with `text` (a fenced block in it becomes the result).
+     */
+    async answerResultRequest(threadId: string, text = 'Sorry, nothing to add.') {
+      const sent = fake.calls.filter((c) => c.op === 'send').at(-1)?.args as { threadId: string; message: string; outputSchemaPath?: string } | undefined;
+      if (sent?.threadId !== threadId || !sent.message.includes('t3_submit_output') || !sent.outputSchemaPath) {
+        throw new Error(`expected a result request on ${threadId}, last send: ${JSON.stringify(sent)}`);
+      }
+      fake.finishRun(threadId, text);
+      await h.tick();
+    },
     cleanup() {
       engine.stop();
       fake.dispose();

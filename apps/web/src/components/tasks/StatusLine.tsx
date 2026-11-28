@@ -1,7 +1,7 @@
 import { holdReason, SEVERITIES, type BoardView, type FindingCounts, type TaskView } from '@yardmaster/shared';
 import type { ReactNode } from 'react';
 import { Tip } from '@/components/ui/tooltip';
-import { ATTENTION_LABELS, laneFor, reasonLabel, RUN_KIND_LABELS } from '@/lib/stage';
+import { ATTENTION_LABELS, ERROR_KIND_LABELS, laneFor, reasonLabel, RUN_KIND_LABELS } from '@/lib/stage';
 import { formatDuration, relativeTime, toMs, useNow } from '@/lib/time';
 import { cn, firstLine } from '@/lib/utils';
 
@@ -77,7 +77,7 @@ function runActivity(task: TaskView) {
               <Sep />
               <span
                 className="min-w-0 truncate text-info"
-                title={`The agent's turn ended while this still runs: ${run.background.join(', ')}. T3 resumes the agent when it is done, and the board waits for that.`}
+                title={`The agent waits on this: ${run.background.join(', ')}. T3 resumes the agent when it is done, and the board waits for that.`}
               >
                 waiting on {run.background[0]}
                 {run.background.length > 1 && ` +${run.background.length - 1}`}
@@ -291,7 +291,12 @@ export function StatusLine({ task, board, activeTasks, pauseAll }: Props) {
       const msg = firstLine(task.lastMessage);
       return (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Line className="font-medium text-destructive">{reasonLabel(task.stageReason) ?? 'Failed'}</Line>
+          <Line className="font-medium text-destructive">
+            {reasonLabel(task.stageReason) ?? 'Failed'}
+            {task.failureKind && ERROR_KIND_LABELS[task.failureKind] && (
+              <span className="font-normal">· {ERROR_KIND_LABELS[task.failureKind]}</span>
+            )}
+          </Line>
           {msg && <p className="line-clamp-2 text-[11px] leading-4 text-muted-foreground">{msg}</p>}
         </div>
       );
