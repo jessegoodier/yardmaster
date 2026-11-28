@@ -28,10 +28,11 @@ The server's dev script uses `node --watch --import tsx`, not `tsx watch`: on Wi
 stdin, and under `concurrently` that pipe is shared with the server, which then hangs at startup until a key is
 pressed ("Can't reach the Yardmaster server").
 
-To run a second copy next to one that is already running (for example, Yardmaster's own "Run project" on this
-repo), give it other ports and its own data dir:
-`YARDMASTER_PORT=4418 YARDMASTER_WEB_PORT=5174 YARDMASTER_HOME=~/.yardmaster-dev pnpm dev`, then open
-http://localhost:5174. The server stops at startup if its port is taken, before it opens any data.
+When another copy of Yardmaster already holds those ports (for example, Yardmaster's own "Run project" on this
+repo), `pnpm dev` moves to the next free ports (4418 and 5174, ...) and its own data dir (`~/.yardmaster-dev`,
+`%APPDATA%\yardmaster-dev`), and says so at the start. Set `YARDMASTER_PORT`, `YARDMASTER_WEB_PORT` or
+`YARDMASTER_HOME` to choose them yourself. The server stops at startup if its port is taken, before it opens
+any data.
 
 Without real agents (UI work, demos): `pnpm dev:fake`. This uses a scripted `FakeT3Client` that plays short agent
 timelines, creates real git worktrees and commits, and keeps its data apart (`%APPDATA%\yardmaster-fake`).

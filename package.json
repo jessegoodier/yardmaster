@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,web -c blue,magenta \"pnpm --filter @yardmaster/server dev\" \"pnpm --filter @yardmaster/web dev\"",
+    "dev": "node scripts/dev.mjs",
     "dev:fake": "cross-env YARDMASTER_FAKE_T3=1 pnpm dev",
     "build": "pnpm --filter @yardmaster/web build && pnpm --filter @yardmaster/server build",
     "start": "pnpm --filter @yardmaster/server start",
