@@ -1,0 +1,22 @@
+.gitattributes
+  h_cca6aa2712613d 1-5
+apps/server/src/engine/prompts.ts
+  h_cca6aa2712613d 72,74,84-86
+apps/server/test/harness.ts
+  h_cca6aa2712613d 35-37
+apps/server/test/knowledge.test.ts
+  h_cca6aa2712613d 135
+apps/server/test/projectRun.test.ts
+  h_cca6aa2712613d 428-429,431-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfd30cfcc7afad145ee1d550f1f7866d82ef856d",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
