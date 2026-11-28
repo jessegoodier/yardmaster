@@ -11,7 +11,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { T3ModelCatalogView, T3ModelOptionView } from '@yardmaster/shared';
 import { execa } from 'execa';
-import { slugify } from '../util.ts';
+import { pathKey, slugify } from '../util.ts';
 import {
   T3CliError,
   type BackgroundTask,
@@ -62,7 +62,7 @@ export interface FakeOptions {
   allProjectsKnown?: boolean;
 }
 
-const norm = (p: string) => path.resolve(p).toLowerCase();
+const norm = (p: string) => pathKey(p).toLowerCase();
 
 /** One earlier thread for seedHistory. */
 export interface HistoryItem {

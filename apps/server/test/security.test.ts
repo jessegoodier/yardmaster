@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { boards, runs, securityAudits, securityFindings, tasks } from '../src/db/schema.ts';
+import { boards, runs, securityAudits, securityFindings, securityScans, tasks } from '../src/db/schema.ts';
 import { boardView } from '../src/db/views.ts';
 import { reviewRunFor } from '../src/engine/runs.ts';
 import { startAudit } from '../src/engine/security.ts';
@@ -206,5 +206,11 @@ describe('security findings', () => {
     const scan = await call('POST', `/api/boards/${h.board.slug}/security/scans`, { kind: 'secrets' });
     expect(scan.status).toBe(202);
     expect(JSON.parse(scan.text)).toMatchObject({ kind: 'secrets', status: 'running' });
+    // The scan goes on in the background: let it finish before cleanup closes the database.
+    const scanId = JSON.parse(scan.text).id as string;
+    for (let i = 0; i < 200 && h.db.select().from(securityScans).where(eq(securityScans.id, scanId)).get()?.status === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(h.db.select().from(securityScans).where(eq(securityScans.id, scanId)).get()?.status).not.toBe('running');
   });
 });

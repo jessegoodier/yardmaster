@@ -32,7 +32,9 @@ export async function gitRepo(dir: string): Promise<string> {
 }
 
 export async function setup(o: { board?: Partial<CreateBoardBody> } = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-test-'));
+  // Resolved: git reports real paths (macOS's /var is /private/var; Windows temp can be an 8.3 short
+  // name such as RUNNER~1), and boards store what git reports.
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-test-')));
   const repo = await gitRepo(path.join(tmp, 'repo'));
   const fake = new FakeT3Client({ autoplay: false });
   const db = openDb(':memory:');

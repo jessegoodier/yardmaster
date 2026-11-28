@@ -16,6 +16,9 @@ Yardmaster never runs agents itself: everything goes through the `t3` CLI of a r
 - Node 22+ and pnpm 10
 - git
 - T3 Code desktop app running (the CLI talks to it). On Windows the CLI launcher is `~/.t3/bin/t3.cmd`.
+- A C++ toolchain: `better-sqlite3` compiles on install (on Windows, Visual Studio with "Desktop development
+  with C++"). With Visual Studio 2026, pnpm 10's bundled node-gyp doesn't find it: install `node-gyp@12.1` or
+  newer and set `npm_config_node_gyp` to its `bin/node-gyp.js` before `pnpm install`.
 
 ## Quick start
 

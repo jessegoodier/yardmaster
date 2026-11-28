@@ -132,7 +132,7 @@ describe('knowledge graph data', () => {
   });
 
   it('keeps using the folder from before the rename while the project has only that one', () => {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-folder-'));
+    const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-folder-')));
     try {
       expect(contextFolder(repo)).toBe('.yardmaster/context');
       fs.mkdirSync(path.join(repo, '.t3board', 'context'), { recursive: true });
