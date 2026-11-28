@@ -151,6 +151,34 @@ incompatibly.
 - T3's default model can have no effort option (Kiro `default` has only `mode`), so the spike picks the first
   enabled model that has one.
 
+## macOS (checked 2026-11-28, T3 Code 0.1.13, desktop Beta channel)
+
+A real board ran end to end with `build` + `start` (separate port and `YARDMASTER_HOME`) on a scratch repo under
+`mktemp -d`: plan with 2 tasks, both implemented in parallel, an AI review on #1 (passed), a requested change
+on #1, Approve & merge (`--no-ff` into `main`), and Run project (`npm run start`, URL found, Stop killed the
+whole process group and freed the port).
+
+- Launcher: `~/.t3/bin/t3` is a `/bin/sh` script that sets `T3CODE_CLI_PATH`, `T3CODE_HOME` (if unset) and
+  `ELECTRON_RUN_AS_NODE=1`, then `exec`s `…/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)` with
+  `…/Contents/Resources/app.asar/apps/server/dist/bin.mjs`. T3 links it as `~/.local/bin/t3`. It spawns fine
+  without a shell (shebang), so no parsing is needed as on Windows.
+- **Fixed:** the launcher was the bare name `t3` and health reported `cliFound` without looking, so a Yardmaster
+  started without `~/.local/bin` on PATH (launchd, Finder, some IDEs) showed T3 as healthy while every call
+  failed with `spawn t3 ENOENT`. `launcher.ts` now looks `t3` up on PATH, then uses `<T3 home>/bin/t3`, and
+  reports the CLI as not found when neither exists. Settings shows the resolved path.
+- Paths: macOS temp dirs are `/var/…` but git reports `/private/var/…`. Boards store git's top level, and
+  `pathKey()` compares with `realpathSync.native`, which also gives the on-disk case. A board created from a
+  path typed in the wrong case (`YMSCRATCH` for `ymscratch`) got the right path and the T3 project matched.
+- Health accepted `serverVersion` 0.1.13 from `~/.t3/userdata/server-runtime.json`.
+- Shutdown: `SIGINT` (Ctrl+C) stops the server cleanly.
+- Not run in this check: `dev` (file watching via `node --watch` and Vite). It is the mode the everyday macOS copy
+  already runs in, with no known issues.
+- With **Skip AI review for trivial tasks** on (the default), both tiny tasks skipped review; the review on #1
+  was started with Re-run review. Expected behavior, not a macOS issue.
+- As on Windows, the planner thread also gets a T3 worktree (`t3/<slug>`) under `~/.t3/worktrees/<repo>/`.
+- Cleanup: `t3 project remove --force <id>`, then `git worktree remove --force` for each of the 4 worktrees
+  (2 tasks, planner, reviewer), then remove the empty `~/.t3/worktrees/<repo>` folder and the scratch dir.
+
 ## Side effects of the spike
 
 - Project `yardmaster-spike-repo` (scratch repo in the session scratchpad) was added to T3 with two finished
