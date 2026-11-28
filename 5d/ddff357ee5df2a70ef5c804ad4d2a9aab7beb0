@@ -1,0 +1,30 @@
+.github/workflows/ci.yml
+  h_cca6aa2712613d 1-98
+apps/server/src/engine/imports.ts
+  h_cca6aa2712613d 12,158
+apps/server/src/t3/FakeT3Client.ts
+  h_cca6aa2712613d 14,65
+apps/server/src/util.ts
+  h_cca6aa2712613d 2-3,55-70
+apps/server/test/harness.ts
+  h_cca6aa2712613d 35-36
+apps/server/test/knowledge.test.ts
+  h_cca6aa2712613d 135
+apps/server/test/projectRun.test.ts
+  h_cca6aa2712613d 418-420,424,426,428,430
+apps/server/test/setup.ts
+  h_cca6aa2712613d 1-15
+apps/server/vitest.config.ts
+  h_cca6aa2712613d 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5dddff357ee5df2a70ef5c804ad4d2a9aab7beb0",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
