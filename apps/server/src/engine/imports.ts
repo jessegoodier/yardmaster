@@ -9,7 +9,7 @@ import path from 'node:path';
 import { boards, projectImports, type BoardRow, type ProjectImportRow, type RunRow } from '../db/schema.ts';
 import { childLog } from '../log.ts';
 import { prStateOf, prUrlOf, type ThreadDetail, type ThreadMessage, type ThreadSummary } from '../t3/T3Client.ts';
-import { errorMessage, importMarker, newId, nowIso } from '../util.ts';
+import { errorMessage, importMarker, newId, nowIso, pathKey } from '../util.ts';
 import { addEvent, AppError, emitBoard, getBoardOrThrow, type EngineContext } from './context.ts';
 import { openTasksText } from './insights.ts';
 import { parseImportResult, type SubmittedResult } from './results.ts';
@@ -155,10 +155,7 @@ export function applyToBrief(brief: string, previous: string | null, text: strin
 // T3's projects (for the New board dialog)
 // ---------------------------------------------------------------------------
 
-const samePathKey = (p: string) => {
-  const r = path.resolve(p).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? r.toLowerCase() : r;
-};
+const samePathKey = pathKey;
 
 /** The projects T3 knows, each with the board already pointing at it (if any). */
 export async function listT3Projects(ctx: EngineContext): Promise<T3ProjectView[]> {

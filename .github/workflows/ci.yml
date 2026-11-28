@@ -1,0 +1,98 @@
+# Checks every pull request (and main): typecheck, tests on the three OSes Yardmaster runs on, the
+# production build, migrations in step with the schema, the output schemas against T3's JSON Schema
+# reader, and an end-to-end run on the fake T3.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Runners have no git identity; the engine and the fake T3 commit and merge in temp repos.
+  GIT_AUTHOR_NAME: Yardmaster CI
+  GIT_AUTHOR_EMAIL: ci@yardmaster.invalid
+  GIT_COMMITTER_NAME: Yardmaster CI
+  GIT_COMMITTER_EMAIL: ci@yardmaster.invalid
+  # The effect version T3 Code compiles output schemas with (its pnpm-workspace catalog). Bump with T3.
+  T3_EFFECT_VERSION: 4.1.5
+
+jobs:
+  checks:
+    name: Typecheck, build, migrations, smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1 (version from packageManager)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+
+      - name: Migrations match the schema
+        run: |
+          pnpm --filter @yardmaster/server db:generate
+          if [ -n "$(git status --porcelain apps/server/drizzle)" ]; then
+            git status --porcelain apps/server/drizzle
+            echo "::error::src/db/schema.ts changed without a migration. Run 'pnpm db:generate' and commit the result."
+            exit 1
+          fi
+
+      - name: Output schemas compile with T3's JSON Schema reader
+        run: |
+          npm install --prefix "$RUNNER_TEMP/t3-effect" --no-save --no-package-lock "effect@$T3_EFFECT_VERSION"
+          T3_EFFECT_DIR="$RUNNER_TEMP/t3-effect/node_modules" pnpm exec vitest run apps/server/src/unit.test.ts -t "compiles with the JSON Schema reader T3 uses"
+
+      - name: End-to-end smoke on the fake T3
+        working-directory: apps/server
+        env:
+          YARDMASTER_FAKE_T3: '1'
+          YARDMASTER_FAKE_SPEED: '0.1'
+          YARDMASTER_PORT: '4499'
+          YARDMASTER_URL: http://127.0.0.1:4499
+        run: |
+          export YARDMASTER_HOME="$RUNNER_TEMP/yardmaster-data"
+          node dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill $server 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -fsS "$YARDMASTER_URL/api/health" >/dev/null 2>&1 && break; sleep 1; done
+          timeout 300 pnpm exec tsx scripts/smoke.ts "$RUNNER_TEMP/smoke-repo" || { tail -50 "$RUNNER_TEMP/server.log"; exit 1; }
+          if grep -q '"level":50' "$RUNNER_TEMP/server.log"; then
+            grep '"level":50' "$RUNNER_TEMP/server.log" | head -20
+            echo "::error::the server logged errors during the smoke run"
+            exit 1
+          fi
+
+  test:
+    name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 22 }
+          - { os: ubuntu-latest, node: 24 }
+          - { os: windows-latest, node: 22 }
+          - { os: macos-latest, node: 22 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1 (version from packageManager)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test

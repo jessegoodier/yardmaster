@@ -415,16 +415,19 @@ describe('ProjectRunManager', () => {
     const v = await h.until(id, (x) => x.status === 'ready');
     const file = path.join(h.dataDir, 'project-runs.json');
     let tree: Array<{ pid: number; startedAt: number }> = [];
+    // shell, parent.js, server.js; or just parent.js and server.js where the shell execs a single
+    // command (macOS's sh, recent dash). The tree lists parents first, so server.js comes last.
+    const minTree = process.platform === 'win32' ? 3 : 2;
     for (let i = 0; i < 100 && tree.length < 3; i++) {
       await new Promise((r) => setTimeout(r, 100));
       tree = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+      if (i >= 20 && tree.length >= minTree) break;
     }
-    expect(tree.length).toBeGreaterThanOrEqual(3); // shell, parent.js, server.js
+    expect(tree.length).toBeGreaterThanOrEqual(minTree);
 
-    // The crash: the shell and parent.js die, server.js lives on with no parent.
+    // The crash: every process above server.js dies, and server.js lives on with no parent.
     const saved = fs.readFileSync(file, 'utf8');
-    process.kill(tree[0]!.pid);
-    process.kill(tree[1]!.pid);
+    for (const p of tree.slice(0, -1)) process.kill(p.pid);
     await new Promise((r) => setTimeout(r, 300));
     expect(await (await fetch(v.url!)).text()).toBe('hello from deep');
 

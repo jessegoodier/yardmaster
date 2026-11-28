@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export const nowIso = () => new Date().toISOString();
 export const newId = () => randomUUID();
@@ -48,6 +50,22 @@ export function firstLine(text: string | null | undefined, max = 140): string {
   const line = (text ?? '').split(/\r?\n/).find((l) => l.trim()) ?? '';
   const t = line.trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
+
+/**
+ * A key for comparing two paths to the same folder: symlinks resolved when the path exists (macOS's
+ * `/var` is `/private/var`, and git reports the resolved form), no trailing slash, and case-folded on
+ * Windows.
+ */
+export function pathKey(p: string): string {
+  let r = path.resolve(p);
+  try {
+    r = fs.realpathSync.native(r);
+  } catch {
+    /* a path that doesn't exist (yet) compares as given */
+  }
+  r = r.replace(/[\\/]+$/, '') || r;
+  return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
