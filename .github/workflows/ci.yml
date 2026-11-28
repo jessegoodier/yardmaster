@@ -94,5 +94,13 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
+      # better-sqlite3 has no prebuilt binaries, so it compiles on install. The node-gyp bundled with
+      # pnpm 10 (11.x) doesn't recognize Visual Studio 2026 (version 18, on windows-latest); 12.1+ does.
+      - name: Use a node-gyp that knows Visual Studio 2026
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\node-gyp" --no-save --no-package-lock node-gyp@13
+          "npm_config_node_gyp=$env:RUNNER_TEMP\node-gyp\node_modules\node-gyp\bin\node-gyp.js" >> $env:GITHUB_ENV
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
