@@ -40,3 +40,8 @@ db-generate *args:
 # A given repo is made absolute here, since pnpm --filter would resolve it from apps/server.
 spike repo="":
     pnpm --filter @yardmaster/server spike {{ if repo == "" { "" } else { quote(absolute_path(repo)) } }}
+
+# Check t3_submit_output per provider (spends real agent turns): just spike-providers --provider kiro --provider codex
+# No args: list the provider ids T3 has.
+spike-providers *args:
+    pnpm --filter @yardmaster/server spike:providers {{args}}

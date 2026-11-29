@@ -151,6 +151,24 @@ incompatibly.
 - T3's default model can have no effort option (Kiro `default` has only `mode`), so the spike picks the first
   enabled model that has one.
 
+### `t3_submit_output` per provider (2026-11-29, T3 0.1.13, macOS)
+
+`apps/server/scripts/spike-providers.ts` (`pnpm --filter @yardmaster/server spike:providers --provider <id> …`)
+starts one thread per provider and schema in the root of a scratch repo, waits, reads `runs[].output` from
+`orchestration.getThreadProjection` and parses it with the Zod result schema. Provider ids are the
+`instanceId`s from `server.getConfig` (no arguments lists them).
+
+| Provider | Provider id | Model | T3 version | Date | Implement schema | Review schema | Notes |
+|---|---|---|---|---|---|---|---|
+| Kiro | `kiro` | `default` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Kiro 3.7.1. Also passed on `claude-opus-5.5` on 2026-11-27. |
+| Claude | `claudeAgent` | `claude-opus-5-5` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Claude Code 2.1.332, signed in through Amazon Bedrock. |
+| Codex | `codex` | `gpt-6-astra` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | |
+| IBM Bob | `acpRegistry_bob` | `default` | 0.1.13 | 2026-11-29 | skipped | skipped | ACP registry provider (`driver: acpRegistry`), Bob 2.1.0. Not signed in (status `warning`: "Sign in in provider settings using 'Log in with SSO'"). Not checked. |
+
+- No provider failed, so the engine has no list of unsupported providers.
+- The script removes the T3 project (`project remove --force`), its worktrees, the repo and T3's empty
+  `~/.t3/worktrees/<repo>` folder at the end (`--keep` leaves them).
+
 ## macOS (checked 2026-11-28, T3 Code 0.1.13, desktop Beta channel)
 
 A real board ran end to end with `build` + `start` (separate port and `YARDMASTER_HOME`) on a scratch repo under
