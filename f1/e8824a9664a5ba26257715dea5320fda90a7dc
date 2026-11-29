@@ -1,0 +1,14 @@
+docs/t3-cli-notes.md
+  h_cca6aa2712613d 166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1e8824a9664a5ba26257715dea5320fda90a7dc",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
