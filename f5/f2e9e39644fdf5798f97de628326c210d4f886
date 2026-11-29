@@ -1,0 +1,22 @@
+AGENTS.md
+  h_cca6aa2712613d 10-15
+apps/server/package.json
+  h_cca6aa2712613d 12-13
+apps/server/scripts/spike-providers.ts
+  h_cca6aa2712613d 1-178
+docs/t3-cli-notes.md
+  h_cca6aa2712613d 154-171
+justfile
+  h_cca6aa2712613d 43-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5f2e9e39644fdf5798f97de628326c210d4f886",
+  "prompts": {},
+  "humans": {
+    "h_cca6aa2712613d": {
+      "author": "jesse goodier <31039225+jessegoodier@users.noreply.github.com>"
+    }
+  }
+}
