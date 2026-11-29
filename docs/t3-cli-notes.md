@@ -163,7 +163,7 @@ starts one thread per provider and schema in the root of a scratch repo, waits, 
 | Kiro | `kiro` | `default` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Kiro 3.7.1. Also passed on `claude-opus-5.5` on 2026-11-27. |
 | Claude | `claudeAgent` | `claude-opus-5-5` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Claude Code 2.1.332, signed in through Amazon Bedrock. |
 | Codex | `codex` | `gpt-6-astra` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | |
-| IBM Bob | `acpRegistry_bob` | `default` | 0.1.13 | 2026-11-29 | skipped | skipped | ACP registry provider (`driver: acpRegistry`), Bob 2.1.0. Not signed in (status `warning`: "Sign in in provider settings using 'Log in with SSO'"). Not checked. |
+| IBM Bob | `acpRegistry_bob` | `default` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | ACP registry provider (`driver: acpRegistry`), Bob 2.1.0. Signed in with SSO in T3's provider settings (it reports status `warning` until then). |
 
 - No provider failed, so the engine has no list of unsupported providers.
 - The script removes the T3 project (`project remove --force`), its worktrees, the repo and T3's empty
