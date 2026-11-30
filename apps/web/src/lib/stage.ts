@@ -4,6 +4,7 @@ import {
   STAGE_REASON_LABELS,
   type Attention,
   type Column,
+  type RunErrorKind,
   type RunKind,
   type Severity,
   type Stage,
@@ -84,6 +85,15 @@ export function reasonLabel(reason: StageReason | null | undefined): string | nu
   if (!reason) return null;
   return STAGE_REASON_LABELS[reason] ?? reason.replace(/_/g, ' ');
 }
+
+/** Short names for why a run failed; `other` has none (the error text says it all). */
+export const ERROR_KIND_LABELS: Record<RunErrorKind, string | null> = {
+  usage_limit: 'Usage limit',
+  auth: 'Sign-in needed',
+  provider_crash: 'Agent crashed',
+  workspace: 'Workspace problem',
+  other: null,
+};
 
 export const RUN_KIND_LABELS: Record<RunKind, string> = {
   spec: 'Drafting the spec',

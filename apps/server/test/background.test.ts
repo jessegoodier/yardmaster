@@ -39,15 +39,13 @@ describe('a turn that ends while background work runs', () => {
     const waits = h.db.select().from(events).where(eq(events.type, 'background_wait')).all();
     expect(waits.map((e) => e.payload)).toEqual([{ message: 'Run the full integration suite' }]);
 
-    // Nothing changes in the thread: the run keeps waiting, and T3 is read again only now and then.
-    const reads = () => h.fake.calls.filter((c) => c.op === 'backgroundWork').length;
-    const before = reads();
+    // Nothing changes in the thread: the run keeps waiting. The work comes with the thread, so no
+    // separate read of T3's shell snapshot (`orchestration.subscribeShell`) is ever made.
     await h.tick();
-    expect(reads()).toBe(before);
     clock += BACKGROUND_RECHECK_MS;
     await h.tick();
-    expect(reads()).toBe(before + 1);
     expect(h.task(taskId).stage).toBe('implementing');
+    expect(h.fake.calls.filter((c) => c.op === 'backgroundWork')).toEqual([]);
 
     // The suite is done: T3 resumes the agent by itself, which then ends with its result block.
     h.fake.setBackground(threadId);
@@ -71,22 +69,44 @@ describe('a turn that ends while background work runs', () => {
     expect(h.task(taskId).stage).toBe('implementing');
     clock += BACKGROUND_GRACE_MS;
     await h.tick();
+    // The turn ended without its result: asked for once, then the run ends without it.
+    await h.answerResultRequest(threadId);
     const task = h.task(taskId);
     expect(task.stage).toBe('ai_review');
     expect(task.resultMissing).toBe(true);
   });
 
   it('does not wait on commands the agent does not wait on (dev servers) or on pull request watches', async () => {
-    const { taskId } = await endedInBackground([
+    const { taskId, threadId } = await endedInBackground([
       { description: 'pnpm dev', awaited: false },
       { taskId: 'pull-request-watch:github.com/o/r#3', description: 'Watching pull request #3', kind: 'monitor' },
     ]);
+    h.fake.setBackground(threadId);
+    await h.answerResultRequest(threadId);
     expect(h.task(taskId).stage).toBe('ai_review');
     expect(h.task(taskId).resultMissing).toBe(true);
   });
 
+  it('falls back to the shell snapshot when T3 does not list the work with its threads', async () => {
+    h = await setup();
+    clock = 1_000_000;
+    h.ctx.background = new BackgroundWatch(h.fake, () => clock);
+    h.fake.omitBackgroundTasks = true;
+    const t = h.newTask({ title: 'Old T3' });
+    await runAction(h.ctx, t.id, 'start', {});
+    const threadId = h.task(t.id).threadId!;
+    h.fake.setStatus(threadId, 'running');
+    await h.tick();
+    h.fake.finishRun(threadId, 'Tests still run.');
+    h.fake.setBackground(threadId, [{ description: 'Run the suite' }]);
+    await h.tick();
+    expect(h.task(t.id).stage).toBe('implementing');
+    expect(h.fake.calls.filter((c) => c.op === 'backgroundWork')).toHaveLength(1);
+  });
+
   it('keeps a waiting run waiting when T3 cannot be read, but does not start waiting on a failed read', async () => {
     const { taskId, threadId } = await endedInBackground();
+    h.fake.omitBackgroundTasks = true;
     h.fake.failNextBackground = true;
     clock += BACKGROUND_RECHECK_MS;
     await h.tick();
@@ -96,8 +116,12 @@ describe('a turn that ends while background work runs', () => {
     h.fake.agentContinues(threadId);
     await h.tick();
     h.fake.failNextBackground = true;
+    h.fake.setBackground(threadId); // nothing left, but the read fails
     h.fake.finishRun(threadId, 'Still checking.');
     await h.tick();
+    // No result, and the failed read doesn't hold the run: it asks for the result.
+    h.fake.setBackground(threadId);
+    await h.answerResultRequest(threadId);
     expect(h.task(taskId).stage).toBe('ai_review');
   });
 

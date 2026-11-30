@@ -6,8 +6,8 @@ needs input, and finishes with a human review and merge. The full spec is in [`S
 
 Yardmaster never runs agents itself: everything goes through the `t3` CLI of a running T3 Code app.
 
-> **Status:** early and experimental. Built and tested on Windows only; the macOS and Linux code paths exist but
-> haven't been run. This is an independent project, not affiliated with T3 Code or its authors.
+> **Status:** early and experimental. Built on Windows; tested on Windows and on macOS (T3 Code 0.1.13). The Linux
+> code paths exist but haven't been run. This is an independent project, not affiliated with T3 Code or its authors.
 
 ![The board: tasks move from Backlog through Running, Needs Input and AI Review to Human Review and Done](docs/screenshots/board.png)
 
@@ -15,7 +15,11 @@ Yardmaster never runs agents itself: everything goes through the `t3` CLI of a r
 
 - Node 22+ and pnpm 10
 - git
-- T3 Code desktop app running (the CLI talks to it). On Windows the CLI launcher is `~/.t3/bin/t3.cmd`.
+- T3 Code desktop app running (the CLI talks to it). On Windows the CLI launcher is `~/.t3/bin/t3.cmd`;
+  on macOS `t3` is taken from PATH, else from `~/.t3/bin/t3`.
+- A C++ toolchain: `better-sqlite3` compiles on install (on Windows, Visual Studio with "Desktop development
+  with C++"). With Visual Studio 2026, pnpm 10's bundled node-gyp doesn't find it: install `node-gyp@12.1` or
+  newer and set `npm_config_node_gyp` to its `bin/node-gyp.js` before `pnpm install`.
 
 ## Quick start
 
@@ -27,6 +31,12 @@ pnpm dev              # server on :4417 (node --watch) + Vite on :5173 → open 
 The server's dev script uses `node --watch --import tsx`, not `tsx watch`: on Windows, `tsx watch` reads
 stdin, and under `concurrently` that pipe is shared with the server, which then hangs at startup until a key is
 pressed ("Can't reach the Yardmaster server").
+
+When another copy of Yardmaster already holds those ports (for example, Yardmaster's own "Run project" on this
+repo), `pnpm dev` moves to the next free ports (4418 and 5174, ...) and its own data dir (`~/.yardmaster-dev`,
+`%APPDATA%\yardmaster-dev`), and says so at the start. Set `YARDMASTER_PORT`, `YARDMASTER_WEB_PORT` or
+`YARDMASTER_HOME` to choose them yourself. The server stops at startup if its port is taken, before it opens
+any data.
 
 Without real agents (UI work, demos): `pnpm dev:fake`. This uses a scripted `FakeT3Client` that plays short agent
 timelines, creates real git worktrees and commits, and keeps its data apart (`%APPDATA%\yardmaster-fake`).
@@ -197,6 +207,7 @@ running; nothing on the board can be changed through MCP.
 |---|---|---|
 | `YARDMASTER_HOME` | `%APPDATA%\yardmaster` / `~/.yardmaster` | data dir: `yardmaster.sqlite`, `logs/`, `prompts/` overrides |
 | `YARDMASTER_PORT` | `4417` | HTTP port (binds 127.0.0.1 only) |
+| `YARDMASTER_WEB_PORT` | `5173` | Vite dev server port (`pnpm dev`) |
 | `YARDMASTER_FAKE_T3` | unset | `1` = fake T3 |
 | `T3CODE_HOME` | `~/.t3` | where to find `bin/t3.cmd` and `userdata/server-runtime.json` |
 | `YARDMASTER_LOG_LEVEL` | `info` | pino level |
@@ -213,7 +224,8 @@ docs/           api.md (REST/SSE contract), t3-cli-notes.md (verified CLI behavi
 ```
 
 Key rules: only `transition()` (apps/server/src/engine/transitions.ts) changes a task's stage, every change writes an
-`events` row, and agents only report through a fenced ```` ```yardmaster-result ```` JSON block.
+`events` row, and agents only report through a structured result they submit with T3's `t3_submit_output` (each
+run is started with `--output-schema`; needs T3 Code 0.1.13 or newer).
 
 ## Scripts
 

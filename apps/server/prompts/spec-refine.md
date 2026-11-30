@@ -35,5 +35,5 @@ Update the spec: work each answer into the sections it affects and record it und
 Then ask follow-up questions only where an answer opened something new that changes the plan
 (at most {{maxQuestions}}; none is fine). Don't ask again what is already answered. Same rules
 as before: no file edits, no question tool.
-End your final message with the complete, updated ```yardmaster-result``` block in the same format
-as before: the whole spec (not a diff), `changes` in one or two sentences, and `questions`.
+When you finish, submit the complete, updated result with `t3_submit_output`, in the same format as before: the
+whole spec (not a diff), `changes` in one or two sentences, and `questions`.

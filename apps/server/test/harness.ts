@@ -32,7 +32,9 @@ export async function gitRepo(dir: string): Promise<string> {
 }
 
 export async function setup(o: { board?: Partial<CreateBoardBody> } = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-test-'));
+  // Resolved: git reports real paths (macOS's /var is /private/var; Windows temp can be an 8.3 short
+  // name such as RUNNER~1), and boards store what git reports.
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'yardmaster-test-')));
   const repo = await gitRepo(path.join(tmp, 'repo'));
   const fake = new FakeT3Client({ autoplay: false });
   const db = openDb(':memory:');
@@ -96,6 +98,18 @@ export async function setup(o: { board?: Partial<CreateBoardBody> } = {}) {
       fake.setStatus(run.threadId, 'running');
       await h.tick();
       fake.finishRun(run.threadId, text, status);
+      await h.tick();
+    },
+    /**
+     * A task or review run that ended without a result gets one follow-up asking for it: checks it was
+     * sent with the schema, then ends that turn with `text` (a fenced block in it becomes the result).
+     */
+    async answerResultRequest(threadId: string, text = 'Sorry, nothing to add.') {
+      const sent = fake.calls.filter((c) => c.op === 'send').at(-1)?.args as { threadId: string; message: string; outputSchemaPath?: string } | undefined;
+      if (sent?.threadId !== threadId || !sent.message.includes('t3_submit_output') || !sent.outputSchemaPath) {
+        throw new Error(`expected a result request on ${threadId}, last send: ${JSON.stringify(sent)}`);
+      }
+      fake.finishRun(threadId, text);
       await h.tick();
     },
     cleanup() {

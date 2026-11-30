@@ -1,5 +1,6 @@
 // Boot (spec §11.1): settings → migrate DB → health → reconciler → HTTP.
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
@@ -19,8 +20,31 @@ function findWebDist(): string | null {
   return candidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) ?? null;
 }
 
+/** Resolves when nothing listens on host:port, rejects with EADDRINUSE (or another bind error) otherwise. */
+function checkPortFree(host: string, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(port, host, () => probe.close(() => resolve()));
+  });
+}
+
 async function main() {
-  const config = adoptPreRenameData(loadConfig());
+  const loaded = loadConfig();
+  // Before the database: a second copy on the same port is usually a second copy on the same data dir, and
+  // its engine would run the same boards as the first one.
+  try {
+    await checkPortFree(loaded.host, loaded.port);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err;
+    console.error(
+      `Port ${loaded.port} is already in use, probably by another copy of Yardmaster. Stop it, or run this one ` +
+        'next to it with other ports and its own data, e.g. YARDMASTER_PORT=4418 YARDMASTER_WEB_PORT=5174 ' +
+        'YARDMASTER_HOME=~/.yardmaster-dev.',
+    );
+    process.exit(1);
+  }
+  const config = adoptPreRenameData(loaded);
   const log = initLogger(config.logsDir);
   log.info({ dataDir: config.dataDir, port: config.port, fakeT3: config.fakeT3 }, 'Yardmaster starting');
 
@@ -54,7 +78,9 @@ async function main() {
     engine.stop();
     server.close();
     db.$client.close();
-    process.exit(0);
+    // Revoke the reused T3 session, but don't hang on it: it expires by itself within 5 minutes.
+    const revoked = t3 instanceof CliT3Client ? t3.dispose() : Promise.resolve();
+    void Promise.race([revoked, new Promise((r) => setTimeout(r, 2000))]).finally(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

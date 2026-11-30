@@ -112,6 +112,91 @@ worktree of a thread settled for N days, if the user set that up in T3 (it check
 - `thread list --json` now also has `parentThreadId`, `settled`, `settledAt`, `createdBy`, `creationSource`, and
   seems to leave out one or two threads the snapshot counts.
 
+## T3 Code 0.1.13 (checked 2026-11-27, macOS, desktop Beta channel)
+
+Compared the `t3code` source between the commit Yardmaster was built against (`5f69cac5c9`, 2026-11-13) and
+`v0.1.13`, then ran the read-only calls against a live 0.1.13 server. Nothing Yardmaster uses changed
+incompatibly.
+
+- **Launching on macOS:** `~/.t3/bin/t3` is a shell script (`T3CODE_HOME`, `ELECTRON_RUN_AS_NODE=1`, then
+  `exec "<app>/Contents/MacOS/T3 Code (Beta)" "<app>/Contents/Resources/app.asar/apps/server/dist/bin.mjs"`),
+  symlinked from `~/.local/bin/t3`. `server-runtime.json` is still `~/.t3/userdata/server-runtime.json`.
+- **CLI:** same flags and outputs for `thread start|send|show|list`, `project add`, `auth session
+  issue|revoke`. Error texts unchanged. Thread statuses unchanged.
+- **Added to `thread list`/`show`:** `pendingBackgroundTasks`, `blockedOnThreadWait`, `pinned`,
+  `openPullRequestCount`, `delegatedFrom`. `show --json` now prints `{ thread, messages, error }`, where
+  `error` is the latest run's error text when it didn't complete. Messages T3 writes itself have the role
+  `system` (before: `user`).
+- **New flags:** `thread start|send --output-schema <file>` (the agent returns JSON through `t3_submit_output`,
+  stored as `runs[].output` and printed only with `--wait --json`), `thread start --option id=value`
+  (needs `--provider` and `--model`) and `--generate-title`. `project add --track <folder>` for multi-folder
+  projects.
+- **WebSocket:** protocol still `2`. `server.getConfig`, `orchestration.subscribeShell` and
+  `orchestration.dispatchCommand` (`thread.settle`) keep their scopes and shapes. Models now carry
+  `capabilities.optionDescriptors`. `orchestration.getThreadProjection` (`orchestration:read`) returns
+  `runs[]` with `output`. `thread.model-selection.set` changes a thread's model and options.
+- Plans for using these: [`plans/t3-0.1.13-features.md`](plans/t3-0.1.13-features.md).
+
+### Live spike on 0.1.13 (2026-11-27, Kiro `claude-opus-5.5`)
+
+- `thread start --output-schema <implement.json> --option reasoningEffort=low`: the agent submitted through
+  `t3_submit_output`. `orchestration.getThreadProjection` returned it as `runs[0].output.value`, and the run's
+  `modelSelection.options` was `[{ id: "reasoningEffort", value: "low" }]`.
+- `thread send --output-schema`: the new run's result is a separate entry (`runs[1].output`). Earlier results stay.
+- `thread.model-selection.set` with `reasoningEffort: high`, then `thread send`: the next run ran with `high`
+  (its `modelSelection` in the projection). So fix-round escalation on the task thread works as built.
+- Worktree start (`--worktree main --branch …` plus a schema): the agent committed and submitted a result naming
+  the commit.
+- The projection for a 3-run thread: 14–77 ms, about 9 KB for `runs`.
+- T3's default model can have no effort option (Kiro `default` has only `mode`), so the spike picks the first
+  enabled model that has one.
+
+### `t3_submit_output` per provider (2026-11-29, T3 0.1.13, macOS)
+
+`apps/server/scripts/spike-providers.ts` (`pnpm --filter @yardmaster/server spike:providers --provider <id> …`)
+starts one thread per provider and schema in the root of a scratch repo, waits, reads `runs[].output` from
+`orchestration.getThreadProjection` and parses it with the Zod result schema. Provider ids are the
+`instanceId`s from `server.getConfig` (no arguments lists them).
+
+| Provider | Provider id | Model | T3 version | Date | Implement schema | Review schema | Notes |
+|---|---|---|---|---|---|---|---|
+| Kiro | `kiro` | `default` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Kiro 3.7.1. Also passed on `claude-opus-5.5` on 2026-11-27. |
+| Claude | `claudeAgent` | `claude-opus-5-5` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | Claude Code 2.1.332, signed in through Amazon Bedrock. |
+| Codex | `codex` | `gpt-6-astra` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | |
+| IBM Bob | `acpRegistry_bob` | `default` | 0.1.13 | 2026-11-29 | submitted, valid | submitted, valid | ACP registry provider (`driver: acpRegistry`), Bob 2.1.0. Signed in with SSO in T3's provider settings (it reports status `warning` until then). |
+
+- No provider failed, so the engine has no list of unsupported providers.
+- The script removes the T3 project (`project remove --force`), its worktrees, the repo and T3's empty
+  `~/.t3/worktrees/<repo>` folder at the end (`--keep` leaves them).
+
+## macOS (checked 2026-11-28, T3 Code 0.1.13, desktop Beta channel)
+
+A real board ran end to end with `build` + `start` (separate port and `YARDMASTER_HOME`) on a scratch repo under
+`mktemp -d`: plan with 2 tasks, both implemented in parallel, an AI review on #1 (passed), a requested change
+on #1, Approve & merge (`--no-ff` into `main`), and Run project (`npm run start`, URL found, Stop killed the
+whole process group and freed the port).
+
+- Launcher: `~/.t3/bin/t3` is a `/bin/sh` script that sets `T3CODE_CLI_PATH`, `T3CODE_HOME` (if unset) and
+  `ELECTRON_RUN_AS_NODE=1`, then `exec`s `…/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)` with
+  `…/Contents/Resources/app.asar/apps/server/dist/bin.mjs`. T3 links it as `~/.local/bin/t3`. It spawns fine
+  without a shell (shebang), so no parsing is needed as on Windows.
+- **Fixed:** the launcher was the bare name `t3` and health reported `cliFound` without looking, so a Yardmaster
+  started without `~/.local/bin` on PATH (launchd, Finder, some IDEs) showed T3 as healthy while every call
+  failed with `spawn t3 ENOENT`. `launcher.ts` now looks `t3` up on PATH, then uses `<T3 home>/bin/t3`, and
+  reports the CLI as not found when neither exists. Settings shows the resolved path.
+- Paths: macOS temp dirs are `/var/…` but git reports `/private/var/…`. Boards store git's top level, and
+  `pathKey()` compares with `realpathSync.native`, which also gives the on-disk case. A board created from a
+  path typed in the wrong case (`YMSCRATCH` for `ymscratch`) got the right path and the T3 project matched.
+- Health accepted `serverVersion` 0.1.13 from `~/.t3/userdata/server-runtime.json`.
+- Shutdown: `SIGINT` (Ctrl+C) stops the server cleanly.
+- Not run in this check: `dev` (file watching via `node --watch` and Vite). It is the mode the everyday macOS copy
+  already runs in, with no known issues.
+- With **Skip AI review for trivial tasks** on (the default), both tiny tasks skipped review; the review on #1
+  was started with Re-run review. Expected behavior, not a macOS issue.
+- As on Windows, the planner thread also gets a T3 worktree (`t3/<slug>`) under `~/.t3/worktrees/<repo>/`.
+- Cleanup: `t3 project remove --force <id>`, then `git worktree remove --force` for each of the 4 worktrees
+  (2 tasks, planner, reviewer), then remove the empty `~/.t3/worktrees/<repo>` folder and the scratch dir.
+
 ## Side effects of the spike
 
 - Project `yardmaster-spike-repo` (scratch repo in the session scratchpad) was added to T3 with two finished

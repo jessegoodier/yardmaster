@@ -1,5 +1,5 @@
 // The T3 Code adapter interface (spec §11.2). The board logic only talks to this.
-import type { T3ModelCatalogView, T3ModelView, T3ProviderView } from '@yardmaster/shared';
+import type { ModelOptionValues, T3ModelCatalogView, T3ModelOptionView, T3ModelView, T3ProviderView } from '@yardmaster/shared';
 import type { ThreadCommandResult } from './T3Ws.ts';
 
 export type { ThreadCommandResult };
@@ -24,6 +24,12 @@ export interface ThreadSummary {
   settled?: boolean;
   /** Set on sub-agent threads: the thread that started them. */
   parentThreadId?: string | null;
+  /** Work the agent left running when its turn ended (T3 0.1.13+ lists it in `list` and `show`). */
+  pendingBackgroundTasks?: BackgroundTask[];
+  /** The agent's turn is blocked waiting on another thread (e.g. a sub-agent it delegated to). */
+  blockedOnThreadWait?: boolean;
+  /** Linked pull requests not yet merged or closed. */
+  openPullRequestCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -71,7 +77,38 @@ export interface StartThreadOptions {
   title: string;
   provider?: string | null;
   model?: string | null;
+  /** Model options (`--option id=value`); only sent with a provider and model. */
+  options?: ModelOptionValues | null;
   worktree?: { baseRef: string; branch: string };
+  /** JSON Schema file the run must return its result against (`--output-schema`). */
+  outputSchemaPath?: string | null;
+}
+
+export interface SendOptions {
+  /** JSON Schema file the new turn must return its result against (`--output-schema`). */
+  outputSchemaPath?: string | null;
+}
+
+/** A result a run returned through `t3_submit_output`, checked by T3 against the run's output schema. */
+export interface RunOutput {
+  runId: string;
+  value: unknown;
+  submittedAt: string;
+}
+
+/** What `t3 thread show` returns. */
+export interface ThreadShow {
+  thread: ThreadDetail;
+  messages: ThreadMessage[];
+  /** The latest run's last error when it ended without completing (T3 0.1.13+), else null. */
+  error: string | null;
+}
+
+/** A thread's provider, model and model options (T3's `modelSelection`). */
+export interface ModelSelection {
+  provider: string;
+  model: string;
+  options?: ModelOptionValues | null;
 }
 
 export interface T3Health {
@@ -80,13 +117,16 @@ export interface T3Health {
   version?: string;
   error?: string;
   fake?: boolean;
+  /** False when T3 is older than `minVersion`; missing when unknown. */
+  versionOk?: boolean;
+  minVersion?: string;
 }
 
 export interface T3Client {
   health(): Promise<T3Health>;
   startThread(o: StartThreadOptions): Promise<{ threadId: string; runId?: string; link?: string }>;
-  send(threadId: string, message: string): Promise<{ runId?: string }>;
-  show(threadId: string, o?: { messages?: number }): Promise<{ thread: ThreadDetail; messages: ThreadMessage[] }>;
+  send(threadId: string, message: string, o?: SendOptions): Promise<{ runId?: string }>;
+  show(threadId: string, o?: { messages?: number }): Promise<ThreadShow>;
   list(project: string): Promise<ThreadSummary[]>;
   addProject(path: string): Promise<void>;
   /** Settles threads in T3's sidebar. Throws only when T3 cannot be reached at all. */
@@ -97,6 +137,13 @@ export interface T3Client {
   listProjects(): Promise<T3Project[]>;
   /** Background work per thread id, read fresh (the CLI cannot show it). Threads without any are left out. */
   backgroundWork(): Promise<Map<string, BackgroundTask[]>>;
+  /**
+   * The results the thread's runs submitted through `t3_submit_output`, oldest run first (read over
+   * T3's WebSocket API; the CLI prints them only with `--wait`). Runs without a result are left out.
+   */
+  runOutputs(threadId: string): Promise<RunOutput[]>;
+  /** Changes the provider, model and options the thread's next turns run with. */
+  setModelSelection(threadId: string, selection: ModelSelection): Promise<void>;
 }
 
 export class T3CliError extends Error {
@@ -184,6 +231,9 @@ export function normalizeSummary(raw: unknown): ThreadSummary {
     runCount: typeof o.runCount === 'number' ? o.runCount : undefined,
     settled: typeof o.settled === 'boolean' ? o.settled : undefined,
     parentThreadId: str(o.parentThreadId) ?? str((o.lineage as Record<string, unknown> | undefined)?.parentThreadId),
+    pendingBackgroundTasks: Array.isArray(o.pendingBackgroundTasks) ? normalizeBackgroundTasks(o.pendingBackgroundTasks) : undefined,
+    blockedOnThreadWait: typeof o.blockedOnThreadWait === 'boolean' ? o.blockedOnThreadWait : undefined,
+    openPullRequestCount: typeof o.openPullRequestCount === 'number' ? o.openPullRequestCount : undefined,
     createdAt: str(o.createdAt) ?? new Date(0).toISOString(),
     updatedAt: str(o.updatedAt) ?? new Date(0).toISOString(),
   };
@@ -232,13 +282,52 @@ export function normalizeModelCatalog(raw: unknown): T3ModelCatalogView {
       .flatMap((m): T3ModelView[] => {
         const y = (m ?? {}) as Record<string, unknown>;
         const slug = str(y.slug);
-        return slug ? [{ slug, name: str(y.name) ?? slug, isDefault: y.isDefault === true, hidden: hidden.has(slug) }] : [];
+        if (!slug) return [];
+        const capabilities = (y.capabilities ?? {}) as Record<string, unknown>;
+        const options = normalizeModelOptions(capabilities.optionDescriptors);
+        return [{ slug, name: str(y.name) ?? slug, isDefault: y.isDefault === true, hidden: hidden.has(slug), options }];
       })
       .sort((a, b) => rank(a.slug) - rank(b.slug));
     return [{ id, name: str(x.displayName) ?? id, status: str(x.status) ?? 'unknown', models }];
   });
   const selection = (settings.defaultModelSelection ?? {}) as Record<string, unknown>;
   return { defaultProvider: str(selection.instanceId), providers };
+}
+
+/** A model's `optionDescriptors` (select and boolean options; other kinds are left out). */
+export function normalizeModelOptions(raw: unknown): T3ModelOptionView[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d): T3ModelOptionView[] => {
+    const o = (d ?? {}) as Record<string, unknown>;
+    const id = str(o.id);
+    if (!id || (o.type !== 'select' && o.type !== 'boolean')) return [];
+    const choices = (Array.isArray(o.options) ? o.options : []).flatMap((c): T3ModelOptionView['choices'] => {
+      const x = (c ?? {}) as Record<string, unknown>;
+      const cid = str(x.id);
+      if (!cid) return [];
+      const description = str(x.description) ?? undefined;
+      return [{ id: cid, label: str(x.label) ?? cid, ...(description ? { description } : {}), isDefault: x.isDefault === true }];
+    });
+    return [{ id, label: str(o.label) ?? id, type: o.type, choices: o.type === 'select' ? choices : [] }];
+  });
+}
+
+/**
+ * The submitted results out of T3's thread projection (`orchestration.getThreadProjection`): each run's
+ * `output: { value, submittedAt }`, oldest run first.
+ */
+export function normalizeRunOutputs(raw: unknown): RunOutput[] {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const runs = (Array.isArray(o.runs) ? o.runs : []) as Array<Record<string, unknown> | null>;
+  return runs
+    .flatMap((r): Array<RunOutput & { ordinal: number }> => {
+      const runId = str(r?.id);
+      const output = r?.output as Record<string, unknown> | undefined;
+      if (!runId || !output || typeof output !== 'object' || !('value' in output)) return [];
+      return [{ runId, value: output.value, submittedAt: str(output.submittedAt) ?? '', ordinal: num(r?.ordinal) }];
+    })
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map(({ runId, value, submittedAt }) => ({ runId, value, submittedAt }));
 }
 
 /**
@@ -277,13 +366,18 @@ export function normalizeBackgroundWork(raw: unknown): Map<string, BackgroundTas
   for (const t of Array.isArray(o.threads) ? (o.threads as Array<Record<string, unknown> | null>) : []) {
     const id = str(t?.id);
     if (!id || !Array.isArray(t?.pendingBackgroundTasks)) continue;
-    const tasks = (t.pendingBackgroundTasks as Array<Record<string, unknown> | null>).flatMap((x): BackgroundTask[] => {
-      const taskId = str(x?.taskId);
-      return taskId ? [{ taskId, kind: str(x?.kind) ?? 'background_task', description: str(x?.description)?.trim() || null, awaited: x?.awaited === true }] : [];
-    });
+    const tasks = normalizeBackgroundTasks(t.pendingBackgroundTasks);
     if (tasks.length) out.set(id, tasks);
   }
   return out;
+}
+
+/** T3's `pendingBackgroundTasks` items (the same shape in the shell snapshot and in `thread list`/`show`). */
+export function normalizeBackgroundTasks(raw: unknown[]): BackgroundTask[] {
+  return (raw as Array<Record<string, unknown> | null>).flatMap((x): BackgroundTask[] => {
+    const taskId = str(x?.taskId);
+    return taskId ? [{ taskId, kind: str(x?.kind) ?? 'background_task', description: str(x?.description)?.trim() || null, awaited: x?.awaited === true }] : [];
+  });
 }
 
 /**

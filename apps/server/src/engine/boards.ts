@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { DEFAULT_BOARD_SETTINGS, type CreateBoardBody, type PatchBoardBody, type ProjectValidation } from '@yardmaster/shared';
 import { eq, isNull } from 'drizzle-orm';
 import { boards, events, milestones, planSpecRounds, planVersions, plans, reviewFindings, runs, taskDeps, tasks, type BoardRow } from '../db/schema.ts';
+import { clearModelWarnings } from '../db/modelWarnings.ts';
 import { boardView } from '../db/views.ts';
 import * as git from '../git/git.ts';
 import { countFiles, protectedFolder } from '../project-setup/folders.ts';
@@ -125,6 +126,7 @@ export async function createBoard(ctx: EngineContext, body: CreateBoardBody): Pr
     nextMilestoneNumber: 1,
     observedRuntimeMode: null,
     runConfig: null,
+    roleModels: settings.roleModels ?? null,
     createdAt: now,
     updatedAt: now,
     archivedAt: null,
@@ -146,6 +148,7 @@ export async function patchBoard(ctx: EngineContext, id: string, body: PatchBoar
     throw new AppError('VALIDATION', `Base branch "${set.baseBranch}" does not exist.`);
   }
   ctx.db.update(boards).set({ ...set, updatedAt: nowIso() }).where(eq(boards.id, id)).run();
+  if ('roleModels' in set) clearModelWarnings(id);
   addEvent(ctx.db, { boardId: id, type: 'board_updated', payload: { fields: Object.keys(set) } });
   emitBoard(ctx, id);
   if ('autoRun' in set || 'maxParallel' in set || 'avoidOverlap' in set) ctx.kick();

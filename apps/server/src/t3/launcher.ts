@@ -59,10 +59,50 @@ export function defaultCliPath(t3Home: string): string {
   return process.platform === 'win32' ? path.join(t3Home, 'bin', 't3.cmd') : 't3';
 }
 
-export function resolveLauncher(o: { t3Home: string; cliPath?: string | null }): Launcher {
+function isExecutable(p: string): boolean {
+  try {
+    if (!fs.statSync(p).isFile()) return false;
+    fs.accessSync(p, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The first executable file named `cmd` in a PATH string (POSIX). */
+export function findOnPath(cmd: string, pathEnv: string | undefined): string | null {
+  for (const dir of (pathEnv ?? '').split(path.delimiter)) {
+    if (dir && isExecutable(path.join(dir, cmd))) return path.join(dir, cmd);
+  }
+  return null;
+}
+
+/**
+ * macOS and Linux: the bare `t3` from PATH, else the launcher T3 Code writes to `<t3Home>/bin/t3`. Apps
+ * started outside a login shell (launchd, Finder, some IDEs) often lack `~/.local/bin`, where T3 links it.
+ */
+function resolvePosix(t3Home: string, cliPath: string, pathEnv: string | undefined): Launcher {
+  const direct = (command: string): Launcher => ({ kind: 'direct', command, prefixArgs: [], env: {}, cliPath: command });
+  if (cliPath.includes('/')) {
+    if (isExecutable(cliPath)) return direct(cliPath);
+  } else {
+    const found = findOnPath(cliPath, pathEnv);
+    if (found) return direct(found);
+    const bundled = path.join(t3Home, 'bin', 't3');
+    if (cliPath === 't3' && isExecutable(bundled)) return direct(bundled);
+  }
+  const err = new Error(
+    cliPath === 't3' ? `t3 CLI not found on PATH or at ${path.join(t3Home, 'bin', 't3')} (open T3 Code once, or set the CLI path in Settings)` : `t3 CLI not found at ${cliPath}`,
+  ) as NodeJS.ErrnoException;
+  err.code = 'ENOENT';
+  throw err;
+}
+
+export function resolveLauncher(o: { t3Home: string; cliPath?: string | null; pathEnv?: string }): Launcher {
   const cliPath = o.cliPath || defaultCliPath(o.t3Home);
 
-  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(cliPath)) {
+  if (process.platform !== 'win32') return resolvePosix(o.t3Home, cliPath, o.pathEnv ?? process.env.PATH);
+  if (!/\.(cmd|bat)$/i.test(cliPath)) {
     return { kind: 'direct', command: cliPath, prefixArgs: [], env: {}, cliPath };
   }
 

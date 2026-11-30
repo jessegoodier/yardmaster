@@ -7,23 +7,25 @@ import {
   threadStatusGroup,
   type FailedRunStatus,
   type ImplementResult,
+  type RunErrorKind,
   type RunStatus,
 } from '@yardmaster/shared';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lt, ne } from 'drizzle-orm';
 import { boards, insightChats, planSpecRounds, planVersions, plans, reviewFindings, runs, tasks, type BoardRow, type InsightChatRow, type PlanRow, type RunRow, type TaskRow } from '../db/schema.ts';
 import * as git from '../git/git.ts';
 import { childLog } from '../log.ts';
-import { isNotFound, prStateOf, prUrlOf, T3CliError, type ThreadDetail, type ThreadMessage } from '../t3/T3Client.ts';
+import { isNotFound, prStateOf, prUrlOf, T3CliError, type ThreadDetail, type ThreadMessage, type ThreadShow } from '../t3/T3Client.ts';
 import { errorMessage, newId, nowIso } from '../util.ts';
 import { autoApprove } from './actions.ts';
 import { backgroundLabel } from './background.ts';
-import { addEvent, emitPlan, emitTask, type DbOrTx, type EngineContext } from './context.ts';
+import { addEvent, emitBoard, emitPlan, emitTask, type DbOrTx, type EngineContext } from './context.ts';
 import { collectOptions, designDir, insertDesignRound, nextDesignRound } from './designs.ts';
+import { classifyRunError, pauseNotice, WORKSPACE_HINT } from './failures.ts';
 import { finalizeIdeas, ideasAttention } from './ideas.ts';
 import { finalizeImport, importAttention } from './imports.ts';
 import { finalizeKnowledge, knowledgeAttention } from './knowledge.ts';
 import { adoptChatRuns, chatsToSync, finalizeInsight, insightAttention, insightProgress } from './insights.ts';
-import { parseImplementResult, parsePlanResult, parseReviewResult, parseSpecResult } from './results.ts';
+import { parseImplementResult, parsePlanResult, parseReviewResult, parseSpecResult, type SubmittedResult } from './results.ts';
 import { finalizeAudit, securityAttention } from './security.ts';
 import { ThreadSettler } from './settle.ts';
 import {
@@ -32,6 +34,7 @@ import {
   launching,
   launchRun,
   notifyFailed,
+  outputSchemaPath,
   recordBoardFacts,
   recoverStartingRun,
   reviewRunFor,
@@ -49,6 +52,12 @@ const BAD_TO_RUN_STATUS: Record<string, RunStatus> = {
   cancelled: 'cancelled',
 };
 
+/** Why a run ended badly: T3's error text (null when it gave none) and what kind of failure it was. */
+interface Failure {
+  text: string | null;
+  kind: RunErrorKind;
+}
+
 export class Reconciler {
   private ticking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -56,6 +65,8 @@ export class Reconciler {
   /** threadId → status|updatedAt|latestRunId seen on the last tick. */
   private readonly seen = new Map<string, string>();
   private readonly settler: ThreadSettler;
+  /** Runs asked for a missing result → the ordinal of the T3 run that asks (in memory: a restart just finalizes). */
+  private readonly nudges = new Map<string, number>();
 
   constructor(
     private readonly ctx: EngineContext,
@@ -191,19 +202,19 @@ export class Reconciler {
   /** A chat thread with runs Yardmaster didn't start: adopt them, then evaluate them like any run. */
   private async syncChat(chat: InsightChatRow, known: number): Promise<void> {
     const { ctx } = this;
-    const { thread, messages } = await ctx.t3.show(chat.threadId!, { messages: 50 });
+    const { thread, messages, error } = await ctx.t3.show(chat.threadId!, { messages: 50 });
     if (!thread.latestRunId) return;
     const ids = adoptChatRuns(ctx, chat, known, thread.latestRunId, messages);
     this.seen.delete(chat.threadId!);
     for (const id of ids) {
       const run = ctx.db.select().from(runs).where(eq(runs.id, id)).get();
-      if (run) await this.evaluate(run, thread);
+      if (run) await this.evaluate(run, thread, error);
     }
   }
 
-  private async checkRun(run: RunRow, summary: { status: string; updatedAt: string; latestRunId: string | null } | undefined) {
+  private async checkRun(run: RunRow, summary: { status: string; updatedAt: string; latestRunId: string | null; blockedOnThreadWait?: boolean } | undefined) {
     const { ctx } = this;
-    let shown: { thread: ThreadDetail; messages: ThreadMessage[] } | null = null;
+    let shown: ThreadShow | null = null;
     if (!summary) {
       try {
         shown = await ctx.t3.show(run.threadId!, { messages: 5 });
@@ -215,7 +226,7 @@ export class Reconciler {
         throw err;
       }
     }
-    const key = summary ? `${summary.status}|${summary.updatedAt}|${summary.latestRunId}` : null;
+    const key = summary ? `${summary.status}|${summary.updatedAt}|${summary.latestRunId}|${summary.blockedOnThreadWait ?? ''}` : null;
     // A turn waiting on background work is read again now and then, though its thread doesn't change.
     if (key && this.seen.get(run.threadId!) === key && !ctx.background.due(run.id)) return;
     shown ??= await ctx.t3.show(run.threadId!, { messages: 5 }).catch((err) => {
@@ -228,11 +239,11 @@ export class Reconciler {
     if (!shown) return;
     if (key) this.seen.set(run.threadId!, key);
     if (run.threadRole === 'insight' && isRunStarted(run, shown.thread.latestRunId)) insightProgress(ctx, run, runTexts(run, shown.messages).texts);
-    await this.evaluate(run, shown.thread);
+    await this.evaluate(run, shown.thread, shown.error);
   }
 
   /** Updates cached fields and attention; finalizes the run when its thread finished. */
-  async evaluate(run: RunRow, thread: ThreadDetail): Promise<void> {
+  async evaluate(run: RunRow, thread: ThreadDetail, error: string | null = null): Promise<void> {
     const { ctx } = this;
     recordBoardFacts(ctx, run.boardId, thread);
     const started = isRunStarted(run, thread.latestRunId);
@@ -240,6 +251,8 @@ export class Reconciler {
     const attention = group === 'attention' ? ('waiting' as const) : null;
     // T3 resumed the agent after its background work: it no longer waits on it.
     const resumed = !isFinishedGroup(group) && ctx.background.release(run.id);
+    // A running turn blocked on a sub-agent is not idle: the card says what it waits on.
+    const blockedChanged = started && ctx.background.setBlocked(run.id, group === 'active' && thread.blockedOnThreadWait === true);
 
     if (run.taskId) {
       const task = ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId)).get();
@@ -256,6 +269,7 @@ export class Reconciler {
           const pr = prUrlOf(thread);
           if (pr) patch.prUrl = pr;
           patch.lastT3RunId = thread.latestRunId;
+          this.noteOpenPrs(task.id, thread.openPullRequestCount);
         }
         const activeStage = task.stage === 'implementing' || task.stage === 'ai_review';
         if (activeStage) patch.attention = attention;
@@ -269,7 +283,7 @@ export class Reconciler {
             addEvent(ctx.db, { boardId: task.boardId, taskId: task.id, runId: run.id, type: 'attention_cleared' });
           }
           emitTask(ctx, task.id);
-        } else if (resumed) {
+        } else if (resumed || blockedChanged) {
           emitTask(ctx, task.id);
         }
       }
@@ -307,7 +321,11 @@ export class Reconciler {
 
     if (started && isFinishedGroup(group)) {
       if (group === 'finished_ok' && (await this.waitsInBackground(run, thread))) return;
-      await this.finalize(run, thread, group === 'finished_bad');
+      const bad = group === 'finished_bad';
+      const failure = bad ? { text: error, kind: classifyRunError(error, thread.status) } : null;
+      if (failure) this.pauseOnLimit(run, thread, failure);
+      await this.finalize(run, thread, bad, failure);
+      if (failure) this.storeFailure(run, thread, failure);
     }
   }
 
@@ -344,14 +362,54 @@ export class Reconciler {
     }
   }
 
-  private async finalize(run: RunRow, thread: ThreadDetail, bad: boolean): Promise<void> {
+  /**
+   * A usage limit or sign-in problem hits every run on the provider, so auto-run stops starting tasks
+   * until the user turns it back on. The task itself fails as usual (the user resumes it) and no
+   * counter treats this as a failed attempt: nothing here retries by count.
+   */
+  private pauseOnLimit(run: RunRow, thread: ThreadDetail, { kind, text }: Failure): void {
+    const { ctx } = this;
+    if (kind !== 'usage_limit' && kind !== 'auth') return;
+    const board = ctx.db.select().from(boards).where(eq(boards.id, run.boardId)).get();
+    if (board?.autoRun) {
+      ctx.db.update(boards).set({ autoRun: false, updatedAt: nowIso() }).where(eq(boards.id, board.id)).run();
+      addEvent(ctx.db, { boardId: board.id, taskId: run.taskId, runId: run.id, type: 'auto_run_paused', payload: { kind, message: text } });
+      emitBoard(ctx, board.id);
+    }
+    const { title, body } = pauseNotice(kind, text ?? '', thread.providerInstanceId);
+    ctx.notifier.notify({ type: 'task_failed', boardId: run.boardId, taskId: run.taskId, planId: run.planId, dedupe: run.id, title, body });
+  }
+
+  /** The run row keeps T3's own error text and its kind, whichever path closed the run. */
+  private storeFailure(run: RunRow, thread: ThreadDetail, { text, kind }: Failure): void {
+    const set: Partial<RunRow> = { errorKind: kind };
+    if (text) set.error = text;
+    this.ctx.db.update(runs).set(set).where(eq(runs.id, run.id)).run();
+    log.info({ runId: run.id, kind, status: thread.status }, 'run failed');
+  }
+
+  private async finalize(run: RunRow, thread: ThreadDetail, bad: boolean, failure: Failure | null): Promise<void> {
+    // The follow-up asking for a missing result hasn't started yet (T3 still shows the turn before it).
+    const nudge = this.nudges.get(run.id);
+    if (nudge && (runOrdinal(thread.latestRunId) ?? 0) < nudge) return;
+    this.nudges.delete(run.id);
+    let submitted: SubmittedResult = null;
+    if (run.outputSchemaKind && !bad) {
+      submitted = await this.submittedResult(run, thread.threadId);
+      // Kinds with their own correction turn (plans, ideas, imports, audits, knowledge) ask through it.
+      const asksItself = run.threadRole !== 'task' && run.threadRole !== 'review';
+      if (submitted === null && !asksItself && !run.outputNudged && !run.external && (await this.askForResult(run, thread))) return;
+    }
     const { texts, cut } = await this.collectTexts(run, thread.threadId);
-    log.info({ runId: run.id, kind: run.kind, status: thread.status, messages: texts.length }, 'run finished');
-    if (run.threadRole === 'plan') return run.kind === 'spec' ? this.finalizeSpec(run, thread, bad, texts) : this.finalizePlan(run, thread, bad, texts);
-    if (run.threadRole === 'review') return this.finalizeReview(run, thread, bad, texts);
+    log.info({ runId: run.id, kind: run.kind, status: thread.status, messages: texts.length, submitted: submitted !== null }, 'run finished');
+    if (run.threadRole === 'plan') {
+      return run.kind === 'spec' ? this.finalizeSpec(run, thread, bad, texts, submitted) : this.finalizePlan(run, thread, bad, texts, submitted);
+    }
+    if (run.threadRole === 'review') return this.finalizeReview(run, thread, bad, submitted);
     if (run.threadRole === 'ideas') {
       return finalizeIdeas(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -361,6 +419,7 @@ export class Reconciler {
     if (run.threadRole === 'security') {
       return finalizeAudit(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -370,6 +429,7 @@ export class Reconciler {
     if (run.threadRole === 'knowledge') {
       return finalizeKnowledge(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -379,6 +439,7 @@ export class Reconciler {
     if (run.threadRole === 'import') {
       return finalizeImport(this.ctx, run, {
         texts,
+        submitted,
         runStatus: bad ? (BAD_TO_RUN_STATUS[thread.status] ?? 'failed') : 'completed',
         threadStatus: thread.status,
         threadId: thread.threadId,
@@ -394,10 +455,44 @@ export class Reconciler {
         seenRunId: cut ? cut.lastRunId : thread.latestRunId,
       });
     }
-    return this.finalizeTaskRun(run, thread, bad, texts);
+    return this.finalizeTaskRun(run, thread, bad, texts, submitted, failure);
   }
 
-  private async finalizeTaskRun(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  /**
+   * The latest result a run submitted: from its own T3 run or a later one on the same thread (the
+   * follow-up that asked for a missing result). Null when there is none.
+   */
+  private async submittedResult(run: RunRow, threadId: string): Promise<SubmittedResult> {
+    const base = baseOrdinal(run);
+    const outputs = await this.ctx.t3.runOutputs(threadId);
+    const own = outputs.filter((o) => (runOrdinal(o.runId) ?? Infinity) > base).at(-1);
+    return own ? { value: own.value } : null;
+  }
+
+  /**
+   * The run's turn ended without submitting its result: ask once, with the same schema, without
+   * redoing the work. The run stays open until that turn ends. False when the ask couldn't be sent.
+   */
+  private async askForResult(run: RunRow, thread: ThreadDetail): Promise<boolean> {
+    const { ctx } = this;
+    try {
+      const res = await ctx.t3.send(thread.threadId, ctx.prompts.render('output-missing', {}), { outputSchemaPath: outputSchemaPath(ctx, run) });
+      ctx.db.update(runs).set({ outputNudged: true }).where(eq(runs.id, run.id)).run();
+      this.nudges.set(run.id, runOrdinal(res.runId ?? null) ?? (runOrdinal(thread.latestRunId) ?? 0) + 1);
+      this.seen.delete(thread.threadId);
+      if (run.boardId) {
+        addEvent(ctx.db, { boardId: run.boardId, taskId: run.taskId, planId: run.planId, runId: run.id, type: 'result_requested', payload: { message: 'The agent ended without submitting its result; asked for it again.' } });
+      }
+      if (run.taskId) emitTask(ctx, run.taskId);
+      log.info({ runId: run.id, kind: run.kind }, 'run ended without a result; asked for it');
+      return true;
+    } catch (err) {
+      log.warn({ runId: run.id, err: errorMessage(err) }, 'could not ask for the missing result');
+      return false;
+    }
+  }
+
+  private async finalizeTaskRun(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult, failure: Failure | null = null) {
     const { ctx } = this;
     const task = ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!)).get();
     if (!task) return finishRun(ctx.db, run.id, { status: 'completed' });
@@ -406,18 +501,21 @@ export class Reconciler {
 
     if (bad) {
       const status = BAD_TO_RUN_STATUS[thread.status] ?? 'failed';
+      if (failure?.kind === 'provider_crash' && (await this.retryAfterCrash(run, task, thread, status, failure.text))) return;
+      // The agent's last words are less useful than T3's reason; a workspace failure also says what to check.
+      const reason = failure?.text ? (failure.kind === 'workspace' ? `${failure.text}\n${WORKSPACE_HINT}` : failure.text) : lastMessage;
       const r = transition(ctx, task.id, { type: 'run.failed', status: thread.status as FailedRunStatus }, {
         runId: run.id,
         actor: 'reconciler',
-        patch: { lastMessage, lastThreadStatus: thread.status },
-        also: (tx) => finishRun(tx, run.id, { status, error: `run ended ${thread.status}` }),
+        patch: { lastMessage: reason, lastThreadStatus: thread.status },
+        also: (tx) => finishRun(tx, run.id, { status, error: failure?.text ?? `run ended ${thread.status}` }),
       });
       if (!r.ok) finishRun(ctx.db, run.id, { status });
       else notifyFailed(ctx, r.task, run.id, `run ${thread.status.replace('_', ' ')}`);
       return;
     }
 
-    const parsed = parseImplementResult(texts);
+    const parsed = parseImplementResult(submitted);
     const resultRaw = parsed.raw;
     if (parsed.ok && parsed.value.status === 'blocked') {
       const v = parsed.value;
@@ -480,6 +578,43 @@ export class Reconciler {
   }
 
   /**
+   * A provider crash gets one automatic resume on the same thread; a second crash right after a resume
+   * fails the task like any other error. The task stays implementing. True when the resume was started.
+   */
+  private async retryAfterCrash(run: RunRow, task: TaskRow, thread: ThreadDetail, status: RunStatus, text: string | null): Promise<boolean> {
+    const { ctx } = this;
+    const prev = ctx.db
+      .select({ errorKind: runs.errorKind })
+      .from(runs)
+      .where(and(eq(runs.taskId, task.id), ne(runs.id, run.id), lt(runs.startedAt, run.startedAt)))
+      .orderBy(desc(runs.startedAt))
+      .limit(1)
+      .get();
+    if (run.kind === 'resume' && prev?.errorKind === 'provider_crash') return false;
+    const message = ctx.prompts.render('resume', { num: task.number, status: thread.status, note: '' });
+    let resumeId = '';
+    ctx.db.transaction((tx) => {
+      finishRun(tx, run.id, { status, error: text ?? `run ended ${thread.status}`, errorKind: 'provider_crash' });
+      tx.update(tasks).set({ lastT3RunId: thread.latestRunId, lastThreadStatus: thread.status, updatedAt: nowIso() }).where(eq(tasks.id, task.id)).run();
+      resumeId = insertRun(tx, {
+        boardId: task.boardId,
+        taskId: task.id,
+        kind: 'resume',
+        threadRole: 'task',
+        promptText: message,
+        threadId: thread.threadId,
+        threadLink: task.threadLink,
+        baselineRunId: thread.latestRunId,
+        startItemCount: thread.itemCount,
+      }).id;
+      addEvent(tx, { boardId: task.boardId, taskId: task.id, runId: run.id, type: 'run_retried', payload: { reason: 'provider_crash', error: text } });
+    });
+    emitTask(ctx, task.id);
+    await launchRun(ctx, resumeId);
+    return true;
+  }
+
+  /**
    * The agent stopped before building and saved HTML design options: the task waits in Human Review
    * for the user's pick. The task's last result stays the last built one.
    */
@@ -532,7 +667,7 @@ export class Reconciler {
     });
   }
 
-  private async finalizeReview(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizeReview(run: RunRow, thread: ThreadDetail, bad: boolean, submitted: SubmittedResult) {
     const { ctx } = this;
     const task = ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!)).get();
     if (!task) return finishRun(ctx.db, run.id, { status: 'completed' });
@@ -551,7 +686,7 @@ export class Reconciler {
     };
 
     if (bad) return failReview(BAD_TO_RUN_STATUS[thread.status] ?? 'failed', `review run ended ${thread.status}`, null);
-    const parsed = parseReviewResult(texts);
+    const parsed = parseReviewResult(submitted);
     if (!parsed.ok) return failReview('completed', parsed.errors.join('; '), parsed.raw);
 
     const review = parsed.value;
@@ -711,12 +846,12 @@ export class Reconciler {
     emitPlan(ctx, plan.id);
   }
 
-  private async finalizeSpec(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizeSpec(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult) {
     const { ctx } = this;
     const plan = this.openPlanOf(run, thread, bad);
     if (!plan) return;
     const lastText = texts.at(-1) ?? '';
-    const parsed = parseSpecResult(texts);
+    const parsed = parseSpecResult(submitted);
     const top = ctx.db.$client.prepare('SELECT COALESCE(MAX(round), 0) AS r FROM plan_spec_rounds WHERE plan_id = ?').get(plan.id) as { r: number };
     const round = top.r + 1;
     const row = { id: newId(), planId: plan.id, round, runId: run.id, rawText: lastText, createdAt: nowIso() };
@@ -741,13 +876,13 @@ export class Reconciler {
     await this.correctPlanner(run, thread, plan, parsed.raw, parsed.errors, "planner's spec");
   }
 
-  private async finalizePlan(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[]) {
+  private async finalizePlan(run: RunRow, thread: ThreadDetail, bad: boolean, texts: string[], submitted: SubmittedResult) {
     const { ctx } = this;
     const plan = this.openPlanOf(run, thread, bad);
     if (!plan) return;
     const lastText = texts.at(-1) ?? '';
 
-    let parsed = parsePlanResult(texts);
+    let parsed = parsePlanResult(submitted);
     if (parsed.ok && parsed.value.tasks.length > plan.options.maxTasks) {
       parsed = { ok: false, raw: parsed.raw, errors: [`too many tasks: ${parsed.value.tasks.length} (max ${plan.options.maxTasks})`], missing: false };
     }
@@ -799,8 +934,17 @@ export class Reconciler {
     this.ctx.notifier.notify({ type: 'human_review', boardId: task.boardId, taskId: task.id, dedupe: runId, title: `#${task.number} ready for review (${label})`, body: task.title });
   }
 
-  private async checkSettledTask(board: BoardRow, task: TaskRow, s: { latestRunId: string | null; linkedPullRequest: unknown; pullRequests: unknown[] }) {
+  /** Remembers how many linked pull requests are open (T3 0.1.13+); the card shows it above 1. */
+  private noteOpenPrs(taskId: string, count: number | undefined): void {
     const { ctx } = this;
+    if (count === undefined || (ctx.openPullRequests.get(taskId) ?? 0) === count) return;
+    ctx.openPullRequests.set(taskId, count);
+    emitTask(ctx, taskId);
+  }
+
+  private async checkSettledTask(board: BoardRow, task: TaskRow, s: { latestRunId: string | null; linkedPullRequest: unknown; pullRequests: unknown[]; openPullRequestCount?: number }) {
+    const { ctx } = this;
+    this.noteOpenPrs(task.id, s.openPullRequestCount);
     const set: Partial<TaskRow> = {};
     const pr = prUrlOf(s);
     if (pr && pr !== task.prUrl) set.prUrl = pr;

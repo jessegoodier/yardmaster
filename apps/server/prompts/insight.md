@@ -13,7 +13,7 @@ view, where they may ask follow-up questions in this same thread.
 - Finish the answer in this turn. If you start background work (sub-agents, long commands), wait for
   its results before you end your turn, then reply with the whole answer: the chat shows your last
   message as the answer.
-- Be direct and concise. Use Markdown (short headings, lists, code blocks). No result block.
+- Be direct and concise. Use Markdown (short headings, lists, code blocks). Reply in prose; there is no structured result to submit.
 - When you suggest work (fixes, improvements, features), make each suggestion concrete enough to
   become a task: what to change, where, and why, in a few lines. Skip what the board already has
   planned (below), or say how yours differs.

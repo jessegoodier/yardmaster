@@ -257,3 +257,18 @@ export const ERROR_CODES = [
   'INTERNAL',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/**
+ * The shape of result a run returns through T3's `t3_submit_output` (spec §9.1). Each has a Zod schema in
+ * this package and a JSON Schema file Yardmaster passes as `--output-schema`.
+ */
+export const RESULT_KINDS = ['plan', 'spec', 'implement', 'review', 'ideas', 'marketing', 'import', 'audit', 'knowledge'] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+/** Why a run ended without completing, sorted from T3's error text (`thread show`'s `error`). */
+export const RUN_ERROR_KINDS = ['usage_limit', 'auth', 'provider_crash', 'workspace', 'other'] as const;
+export type RunErrorKind = (typeof RUN_ERROR_KINDS)[number];
+
+/** Who a board's model settings apply to. `other`: imports, ideas, security audits, knowledge builds, insights. */
+export const MODEL_ROLES = ['planner', 'implementer', 'reviewer', 'fixer', 'other'] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];

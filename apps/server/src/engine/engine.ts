@@ -1,4 +1,5 @@
 // Wires the engine together and owns the background loops.
+import path from 'node:path';
 import type { DiffView } from '@yardmaster/shared';
 import { eq } from 'drizzle-orm';
 import { Bus } from '../bus.ts';
@@ -12,9 +13,10 @@ import { MarketingRefresher } from '../marketing/service.ts';
 import { ProjectRunManager } from '../project-run/manager.ts';
 import { recoverScans, SecurityRefresher } from '../security/service.ts';
 import { SettingsStore } from '../settings.ts';
-import { HealthMonitor } from '../t3/health.ts';
+import { HealthMonitor, isHealthy } from '../t3/health.ts';
 import type { T3Client } from '../t3/T3Client.ts';
 import { BackgroundWatch } from './background.ts';
+import { OutputSchemaFiles } from './outputSchemas.ts';
 import { AppError, getTaskOrThrow, type EngineContext } from './context.ts';
 import { resumeGathering } from './imports.ts';
 import { PromptStore } from './prompts.ts';
@@ -53,7 +55,7 @@ export class Engine {
     const bus = new Bus();
     const settings = new SettingsStore(o.db);
     const notifier = new Notifier(o.db, bus, settings, () => o.config.publicUrl, o.desktop ?? null);
-    const health = new HealthMonitor(o.t3, bus, o.healthIntervalMs ?? 10_000, (h) => this.onHealthChange(h.cliFound && h.serverReachable));
+    const health = new HealthMonitor(o.t3, bus, o.healthIntervalMs ?? 10_000, (h) => this.onHealthChange(isHealthy(h)));
     this.ctx = {
       db: o.db,
       t3: o.t3,
@@ -66,6 +68,8 @@ export class Engine {
       kick: () => this.kick(),
       fetch: o.fetch ?? globalThis.fetch,
       background: new BackgroundWatch(o.t3),
+      outputSchemas: new OutputSchemaFiles(path.join(o.config.dataDir, 'schemas')),
+      openPullRequests: new Map(),
     };
     this.scheduler = new Scheduler(this.ctx);
     this.reconciler = new Reconciler(this.ctx, () => this.scheduler.run());

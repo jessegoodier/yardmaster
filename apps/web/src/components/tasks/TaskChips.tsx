@@ -30,6 +30,11 @@ export function TaskChips({ task, className }: { task: TaskView; className?: str
       >
         {task.priority}
       </span>
+      {task.openPullRequests > 1 && (
+        <Tip content="This task's thread has more than one open pull request in T3.">
+          <span className={cn(chip, 'border-info/40 text-info')}>{task.openPullRequests} open PRs</span>
+        </Tip>
+      )}
       {task.deps.length > 0 && (
         <span className="inline-flex items-center gap-0.5 text-[10.5px] text-muted-foreground">
           <span className="mr-0.5">after</span>

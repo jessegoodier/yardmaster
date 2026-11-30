@@ -80,7 +80,9 @@ Big prompt ──► Planner thread ──► Proposed tasks ──► (you edit
 ## 4. T3 Code integration surface (verified on this machine)
 
 ### 4.1 Environment facts
-- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel).
+- **T3 Code version:** `0.1.8-nightly.20261104.4165` (desktop app, nightly channel). Rechecked against `0.1.13`
+  on 2026-11-27: still compatible. What 0.1.13 added and how Yardmaster will use it is in
+  `docs/t3-cli-notes.md` and `docs/plans/t3-0.1.13-features.md`.
 - **CLI launcher:** `~/.t3/bin/t3.cmd`. It runs `T3 Code (Nightly).exe` with `ELECTRON_RUN_AS_NODE=1` and `resources\server.asar\apps\server\dist\bin.mjs`.
 - **Server runtime info:** `~/.t3/userdata/server-runtime.json` holds `{ pid, host, port: 3773, origin: "http://127.0.0.1:3773", serverVersion }`.
 - **CLI speed:** `t3 thread list --json` took **~0.67s** wall time. Polling every 2–3s is fine; polling every 200ms is not.
@@ -204,7 +206,7 @@ Record the answers in `docs/t3-cli-notes.md` and keep the adapter consistent wit
    - live status: *Planning…*, *Needs your input* (with an *Open in T3* button), *Ready for review* or *Failed*,
    - a link to the planner thread.
 4. If the planner asks a question, the plan goes to `needs_input` and you get a notification. You answer in T3 and the reconciler picks up the change.
-5. When the planner run finishes, the backend reads the result block (§9.1) and checks it against the schema (§9.2).
+5. When the planner run finishes, the backend reads the submitted result (§9.1) and checks it against the schema (§9.2).
    - **Invalid:** the backend automatically sends **one** correction message with the validation errors. If the result is still invalid, the plan becomes `failed` and the raw output is shown, with buttons to retry or discard.
    - **Valid:** a new `plan_version` is stored and the plan status becomes `ready`.
 
@@ -357,7 +359,7 @@ All transitions go through `transition(taskId, event)` in one SQLite transaction
 - A task has at most **one active run** at a time.
 - Only the backend changes `stage`. Clients send *actions*, not stages.
 - Every stage change writes an `events` row.
-- Agents never write to Yardmaster's data. They only *report* through result blocks, which the backend checks and applies.
+- Agents never write to Yardmaster's data. They only *report* through results submitted with `t3_submit_output`, which the backend checks and applies.
 
 ### 6.4 Progress display
 Each card shows a **pipeline strip** instead of a fake percentage:
@@ -416,9 +418,10 @@ Each tick, for every board with tracked threads:
    - **Attention** means status `waiting` or `pendingRequestCount > 0`.
 4. **When a run finishes:**
    - Take the assistant messages whose `runId` equals the finished run's ID. If the CLI only gives the latest N messages, ask for more until all of that run's messages are in.
-   - Extract the **last** `yardmaster-result` block (§9.1), check it with zod, and store `resultRaw` and `resultJson`.
+   - Read the result the run submitted with `t3_submit_output` (§9.1) from T3's thread projection, check it with zod, and store `resultRaw` and `resultJson`.
    - Send the matching event (`run.done`, `run.blocked`, `run.failed`, `review.pass`, `review.changes` and so on) to `transition()`.
-   - If the result block is missing or invalid:
+   - If the result is missing or invalid:
+     - **Implement-type and review runs with no result:** send `output-missing.md` once, with the same schema, and wait for that turn.
      - **Implement-type runs:** treat as `run.done` with `resultMissing = true`. The reviewer still checks the work, and the card shows "no structured result".
      - **Review runs:** treat as `review.failed`.
      - **Plan runs:** send the correction message once (§5.2).
@@ -426,7 +429,7 @@ Each tick, for every board with tracked threads:
 6. **Send** SSE events for every changed task or plan, and notifications (§12).
 
 **Runs started outside the app:** if you chat with a task thread directly in T3, new runs appear that Yardmaster didn't start.
-- While the task is in `implementing`: any finished run counts (the last result block wins).
+- While the task is in `implementing`: any finished run counts (the last submitted result wins).
 - While it is in `human_review`, `done` or `failed`: the stage doesn't change, but the card shows **"agent activity since review"** and the diff is re-read.
 
 **Startup:** the reconciler runs at once on boot, before the scheduler, and matches orphan threads by their title marker (§15.3).
@@ -437,17 +440,16 @@ Each tick, for every board with tracked threads:
 
 Prompt templates live in `apps/server/prompts/*.md` and use Mustache-style `{{vars}}`. Users can override them in `<dataDir>/prompts/*.md`, which takes priority. Every prompt ends with the **result contract**.
 
-### 9.1 The result block
+### 9.1 The result
 
-Agents end their final message with exactly one fenced block whose language tag is `yardmaster-result`:
+Every run is started (or sent) with `--output-schema <file>`, a JSON Schema generated from the zod result schemas
+(`apps/server/src/engine/outputSchemas.ts`, without regex `pattern`s, which T3 refuses). T3 adds the schema to the
+prompt; the agent submits the JSON with the `t3_submit_output` tool, and T3 checks it before accepting it.
+Yardmaster reads the submitted output from `orchestration.getThreadProjection` and then runs the zod schema for
+that run kind. A task or review run that ends without output gets one follow-up asking for it
+(`output-missing.md`). This needs T3 Code 0.1.13 or newer. See `docs/plans/t3-0.1.13-features.md`.
 
-````
-```yardmaster-result
-{ "status": "done", "summary": "…" }
-```
-````
-
-The parser finds the **last** block with this tag in the run's assistant messages, runs `JSON.parse`, then the zod schema for that run kind. The language tag avoids clashing with ordinary code blocks.
+The templates below are abridged; the files in `apps/server/prompts/` are the source of truth.
 
 ### 9.2 Planner
 
@@ -484,9 +486,14 @@ and merged back before dependent tasks start.
 {{extraGuidance}}{{/extraGuidance}}
 
 ## Output
-End your final message with exactly one block:
+When you are done, submit the plan with `t3_submit_output`. Rules the schema can't check:
+- Task keys are `T1`, `T2`, … and each is used once. Every key in `dependsOn` must be the key of another
+  task in this plan, and the dependencies must not form a cycle.
+````
 
-```yardmaster-result
+The submitted plan has this shape (fields of `PlanResult`):
+
+```json
 {
   "summary": "2-5 sentence overview of the approach",
   "assumptions": ["…"],
@@ -506,7 +513,6 @@ End your final message with exactly one block:
   ]
 }
 ```
-````
 
 **Schema (zod, `packages/shared/src/contracts.ts`):**
 ```ts
@@ -532,7 +538,7 @@ const PlanResult = z.object({
 **Correction message (sent once):**
 ```text
 Your plan output could not be used: {{errors}}.
-Reply again with ONLY the corrected ```yardmaster-result``` block. Do not change anything else.
+Submit a corrected result with `t3_submit_output`. Do not redo the work.
 ```
 
 ### 9.3 Implementer (task thread, first run)
@@ -565,18 +571,8 @@ You are working in a dedicated git worktree on branch `{{branch}}` (based on `{{
 - Do not merge into {{baseBranch}}, push, or open PRs unless asked.
 
 ## Output
-End your final message with exactly one block:
-
-```yardmaster-result
-{
-  "status": "done | blocked",
-  "summary": "What you did, 2-6 sentences",
-  "changes": ["notable change 1", "…"],
-  "testsRun": ["command → result"],
-  "followUps": ["optional suggested follow-up tasks"],
-  "blockedReason": "only if status is blocked"
-}
-```
+When you are done, submit your result with `t3_submit_output`. Use status `blocked` if you could not
+finish (and say why in `blockedReason`).
 ```
 
 ```ts
@@ -619,18 +615,12 @@ Review for: correctness, acceptance criteria met, broken tests, security issues,
 obvious performance problems, and scope creep. Do not nitpick style the linter allows.
 
 ## Output
-```yardmaster-result
-{
-  "verdict": "pass | changes_requested",
-  "summary": "1-4 sentences",
-  "findings": [
-    { "severity": "blocker | major | minor | nit",
-      "file": "path", "line": 42,
-      "title": "short", "detail": "what and why", "suggestion": "how to fix" }
-  ]
-}
+When you are done, submit your verdict with `t3_submit_output`. Leave `findings` empty when you have none.
 ```
-```
+
+The verdict has the shape `{ "verdict": "pass | changes_requested", "summary": "1-4 sentences", "findings":
+[{ "severity": "blocker | major | minor | nit", "file": "path", "line": 42, "title": "short", "detail": "what
+and why", "suggestion": "how to fix" }] }`.
 
 **Strictness:** `board.reviewStrictness`, default `major`. The board treats the verdict as `changes_requested` only if some finding is **at or above** that severity, whatever the reviewer's own verdict says. Findings below it are shown but don't start a fix round.
 
@@ -644,14 +634,14 @@ Fix every blocker and major finding; address minor ones if cheap. Commit the fix
   {{detail}}
   Suggested: {{suggestion}}
 {{/findings}}
-End with the same ```yardmaster-result``` block format as before.
+When you finish, submit your result with `t3_submit_output`, as before.
 ```
 
 ### 9.6 Other messages to the task thread
-- **changes.md:** "The user reviewed your work and requests changes: {{feedback}} … same result block."
-- **resume.md:** "Your previous run ended with status `{{status}}`. Check `git status` and the log, then continue the task until it is complete. {{note}} … same result block."
-- **rebase.md:** "`{{baseBranch}}` has moved since you started and merging conflicts with your branch. Merge or rebase `{{baseBranch}}` into `{{branch}}`, resolve the conflicts preserving both intents, re-run the tests, commit. … same result block."
-- **pr.md:** "Push `{{branch}}` and open a pull request against `{{baseBranch}}`, titled `#{{num}} {{title}}`, with a description summarising the change and how it was tested. End with the result block (status done)."
+- **changes.md:** "The user reviewed your work and requests changes: {{feedback}} … submit the result with `t3_submit_output`, as before."
+- **resume.md:** "Your previous run ended with status `{{status}}`. Check `git status` and the log, then continue the task until it is complete. {{note}} … submit the result with `t3_submit_output`, as before."
+- **rebase.md:** "`{{baseBranch}}` has moved since you started and merging conflicts with your branch. Merge or rebase `{{baseBranch}}` into `{{branch}}`, resolve the conflicts preserving both intents, re-run the tests, commit. … submit the result with `t3_submit_output`, as before."
+- **pr.md:** "Push `{{branch}}` and open a pull request against `{{baseBranch}}`, titled `#{{num}} {{title}}`, with a description summarising the change and how it was tested. Submit the result with `t3_submit_output` (status done) and put the PR URL in the summary."
 
 ---
 
@@ -775,7 +765,8 @@ engine/
   runs.ts              startImplementRun, sendTaskMessage, startReview, startPlanner
   reconciler.ts        polling loop (§8)
   scheduler.ts         auto-run (§7)
-  results.ts           result block extraction + zod validation
+  results.ts           zod validation of submitted results
+  outputSchemas.ts     JSON Schema files for --output-schema
   prompts.ts           template loading/rendering
 git/
   git.ts               diff/stat/status/merge helpers (execa, no shell)
@@ -1187,12 +1178,12 @@ Each milestone ends with its acceptance checks passing.
 - reporting progress through structured tool calls (v2)
 
 **What we avoid:**
-1. **Files as the database.** Their task status lived in JSON plan files that agents also rewrote, which caused wiped or corrupted status, atomic-write fixes and two-copy merging. *Ours:* SQLite, written only by the backend; agents only send result blocks.
+1. **Files as the database.** Their task status lived in JSON plan files that agents also rewrote, which caused wiped or corrupted status, atomic-write fixes and two-copy merging. *Ours:* SQLite, written only by the backend; agents only submit results with `t3_submit_output`.
 2. **Several sources of truth for status:** the state machine, plan files, progress events, the UI's stuck detector and backup timers, which led to repeated "card in the wrong column" bugs. *Ours:* one `transition()` function, plus one pure `columnFor()`.
 3. **Queue logic inside a React component,** so auto-start only worked while the board was on screen. *Ours:* the scheduler is in the backend.
 4. **Dependencies collected but never used** in scheduling. *Ours:* the dependency gate is enforced, and dependency chips are visible.
 5. **Errors hidden inside the Human Review column.** *Ours:* a separate Failed column with a clear reason.
 6. **No real "needs input" state;** prompts assumed a live user that the pipeline didn't support. *Ours:* T3's `waiting` and pending requests become a first-class Needs Input column, plus notifications.
 7. **A plan-approval setting that didn't actually gate anything.** *Ours:* don't ship a gate until it really blocks (v2, via WS plan mode).
-8. **Brittle LLM output handling** (several repair passes, field renaming). *Ours:* one tagged result block, a zod schema, at most one correction message, and then show the raw output to you.
+8. **Brittle LLM output handling** (several repair passes, field renaming). *Ours:* one schema-checked result via `t3_submit_output`, a zod schema, at most one correction message, and then show the raw output to you.
 9. **Notifications only on process exit.** *Ours:* notifications for attention, review-ready, failed and plan-ready.

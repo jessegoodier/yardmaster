@@ -66,10 +66,9 @@ async function latestAgentMessage(ctx: EngineContext, threadId: string): Promise
       timer = setTimeout(() => reject(new Error('timeout')), AGENT_READ_TIMEOUT_MS);
     });
     const { messages } = await Promise.race([ctx.t3.show(threadId, { messages: 6 }), timeout]);
+    // Results go to T3's `t3_submit_output`, so the last message is the agent's own words.
     const text = messages.filter((m) => m.role === 'assistant' && m.text.trim()).at(-1)?.text ?? '';
-    // The result block is for the board; the prose around it says what happened.
-    const prose = text.replace(/```(?:yardmaster|t3board)-result[\s\S]*?(```|$)/g, '').trim();
-    return prose || null;
+    return text.trim() || null;
   } catch {
     return null;
   } finally {

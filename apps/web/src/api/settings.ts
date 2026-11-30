@@ -55,7 +55,9 @@ export function useTestConnection() {
     mutationFn: api.testConnection,
     onSuccess: (health: HealthView) => {
       qc.setQueryData(keys.health, health);
-      if (health.cliFound && health.serverReachable) {
+      if (health.cliFound && health.serverReachable && health.versionOk === false) {
+        toast.error('T3 Code is too old', { description: health.error ?? `Yardmaster needs T3 Code ${health.minVersion} or newer.` });
+      } else if (health.cliFound && health.serverReachable) {
         toast.success('Connected to T3 Code', { description: health.version ? `Version ${health.version}` : undefined });
       } else {
         toast.error('T3 Code is not reachable', {
